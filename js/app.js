@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.17.1';
+  const APP_VERSION = '1.17.2';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -268,7 +268,7 @@
     estado.miniaturas = new Map(); estado.fotoElegida = {}; estado.avisoRegenerar = false; estado.fotosMarcadas = false; estado.tablaAvisada = null;
     (estado.fotos || []).concat(estado.descartadas || []).forEach(f => { if (f.mini) f.mini.then(u => URL.revokeObjectURL(u)).catch(() => {}); });
     estado.captura = null; estado.anexo3 = null; estado.p3Defs = []; estado.gruposRep = null; estado.revDeshacer = null; estado.carpetaHecha = false; estado.ctFotos = '';
-    estado.fotos = []; estado.descartadas = []; estado.mapaVK = {}; estado.mapaFotos = {}; estado.revAplicada = null; estado.revPendiente = null; estado.obsAnadidas = []; estado.obsSinTramo = []; estado.kmzGenerado = null; estado.kmzModificado = null; estado.kmzLeido = null; estado.modelo = null; estado.informe = null;
+    estado.fotos = []; estado.descartadas = []; estado.mapaVK = {}; estado.mapaFotos = {}; estado.revAplicada = null; estado.revPendiente = null; estado.obsAnadidas = []; estado.obsSinTramo = []; estado.obsQuitadas = []; estado.kmzGenerado = null; estado.kmzModificado = null; estado.kmzLeido = null; estado.modelo = null; estado.informe = null;
     clearTimeout(estado.tGrav);
     // memoria del navegador (el orden de gravedad es un ajuste y se conserva)
     [LS.main, LS.def, LS.suf, LS.comp, LS.orig, LS.mapa, LS.vk, LS.vkf, LS.rev, 'bajatension.compAuto', 'jdev_kmz_informe'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
@@ -738,36 +738,47 @@
   // Cada una se añade una sola vez: si luego la quitas a mano, no vuelve.
   const LS_AUTO = 'bajatension.compAuto';
   function salidasDeObservaciones() {
-    estado.obsSinTramo = []; estado.obsAnadidas = estado.obsAnadidas || [];
+    estado.obsSinTramo = []; estado.obsAnadidas = estado.obsAnadidas || []; estado.obsQuitadas = estado.obsQuitadas || [];
     if (estado.revPendiente) return; // primero las correcciones de AppSheet
     let m; try { m = modeloDesdeTablas(); } catch (e) { return; }
-    const hechas = new Set(lsJson(LS_AUTO, []));
+    const hechas = new Set(lsJson(LS_AUTO, []).map(x => typeof x === 'string' ? x : x.k));
     const ls = $('txtComp').value.split(/\r?\n/).filter(x => x.trim());
     const norm = l => l.toUpperCase().replace(/SALIDA/g, 'SAL').replace(/SAL\s*0*(\d+)/g, 'SAL$1').replace(/\s+/g, ' ').replace(/\s*-\s*/g, '-').trim();
-    const nuevas = [];
+    const lineaDe = (n, d) => { const t = m.tramos.find(x => x.b === n && x.dist != null); return t ? `${C.salName(n.salida)} ${t.a.esPT ? 0 : t.a.apoyo}-${n.apoyo} ${C.salName(d)}` : null; };
+    const detectadas = new Set(), nuevas = [];
     m.nodes.filter(n => !n.esPT).forEach(n => {
       const sals = C.salidasEnTexto(n.row.obs).filter(d => d !== n.salida);
-      if (!sals.length) return;
-      const t = m.tramos.find(x => x.b === n && x.dist != null);
-      if (!t) { estado.obsSinTramo.push(`apoyo ${n.apoyo} (${C.salName(n.salida)}): «${n.row.obs}»`); return; }
       sals.forEach(d => {
-        const clave = `${m.ct}|${n.cuadro}|${n.salida}|${n.apoyo}|${d}`;
+        const clave = `${m.ct}|${n.cuadro}|${n.salida}|${n.apoyo}|${d}`; detectadas.add(clave);
+        const l = lineaDe(n, d);
+        if (!l) { estado.obsSinTramo.push(`apoyo ${n.apoyo} (${C.salName(n.salida)}): «${n.row.obs}»`); return; }
         if (hechas.has(clave)) return;
         hechas.add(clave);
+        const t = m.tramos.find(x => x.b === n && x.dist != null);
         if ((m.compartidos || []).some(c => c.tramo === t && c.salida === d)) return; // ya estaba
-        const l = `${C.salName(n.salida)} ${t.a.esPT ? 0 : t.a.apoyo}-${n.apoyo} ${C.salName(d)}`;
         if (!ls.some(x => norm(x) === norm(l))) { ls.push(l); nuevas.push(`apoyo ${n.apoyo} (${C.salName(n.salida)}) + ${C.salName(d)}`); }
       });
     });
+    // las que se añadieron antes y ahora ya no se detectan (p. ej. hablaban de alumbrado o de otros cables) se quitan
+    const quitadas = [];
+    [...hechas].forEach(clave => {
+      if (detectadas.has(clave)) return;
+      const [ct, cu, sa, ap, d] = clave.split('|'); hechas.delete(clave);
+      if (ct !== String(m.ct)) return;
+      const n = m.nodes.find(x => !x.esPT && x.cuadro === +cu && x.salida === +sa && +x.apoyo === +ap); if (!n) return;
+      const l = lineaDe(n, +d); if (!l) return;
+      const k = ls.findIndex(x => norm(x) === norm(l));
+      if (k >= 0) { ls.splice(k, 1); quitadas.push(`apoyo ${ap} (${C.salName(+sa)}) − ${C.salName(+d)}`); }
+    });
     lsSet(LS_AUTO, JSON.stringify([...hechas]));
-    if (nuevas.length) {
+    if (nuevas.length || quitadas.length) {
       $('txtComp').value = ls.join('\n'); lsSet(LS.comp, $('txtComp').value);
-      estado.obsAnadidas = estado.obsAnadidas.concat(nuevas);
+      estado.obsAnadidas = estado.obsAnadidas.concat(nuevas).filter(x => !quitadas.some(q => q.replace(' − ', ' + ') === x));
+      estado.obsQuitadas = estado.obsQuitadas.concat(quitadas);
       pintarSecciones();
-      const det = $('detSecc'); if (det && !det.open) det.open = true;
+      const det = $('detSecc'); if (nuevas.length && det && !det.open) det.open = true;
     }
   }
-
   // ───────── Comprobación previa: qué falta o no encaja antes de generar ─────────
   function comprobar() {
     const zona = $('comprobacion'); if (!zona) return;
@@ -801,9 +812,10 @@
         ['Apoyos con CGP/CPM sin foto de la CGP/CPM', m.nodes.filter(n => n.cgp && !(n.fotosCGP || []).length).map(nom)]);
     }
     const mal = grupos.filter(g => g[1].length);
+    const quit = (estado.obsQuitadas || []).length ? `<div class="info" style="margin-bottom:6px">Quitadas porque la observación habla de alumbrado, telecomunicaciones u otros cables: ${estado.obsQuitadas.map(esc).join(' · ')}.</div>` : '';
     const anad = (estado.obsAnadidas || []).length ? `<div class="num-box ok" style="margin-bottom:6px">🔀 Salidas compartidas leídas de las observaciones y añadidas: ${estado.obsAnadidas.map(esc).join(' · ')}. Ponles su sección en «Secciones de los apoyos».</div>` : '';
     const fotosTxt = ph ? ` (${ph.asociadas} de ${ph.total} fotos asociadas)` : '';
-    zona.innerHTML = anad + (mal.length
+    zona.innerHTML = quit + anad + (mal.length
       ? `<div class="t-aviso"><b>Comprobación antes de generar el KMZ</b>${fotosTxt}:</div>` + mal.map(([t, l]) => `<details${l.length <= 8 ? ' open' : ''}><summary class="t-aviso">${t} (${l.length})</summary>${listaAvisos(l, 't-aviso')}</details>`).join('')
       : `<div class="ok-box">✔ Comprobación: numeración, INICIO, FIN y SECCIÓN completos, sin observaciones de apoyos compartidos${ph ? `; las ${ph.total} fotos encajan y todos los apoyos, defectos y CGP/CPM tienen foto` : ''}.</div>` + (estado.fotos.length ? '' : '<div class="info">Carga los ZIP de fotos para comprobarlas también.</div>'));
     return mal.length;

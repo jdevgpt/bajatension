@@ -858,11 +858,19 @@
 
   // Salidas que nombran las observaciones de un apoyo: «salida 2», «salidas 2 y 3», «S01», «S2», «SAL01», «sal02»…
   function salidasEnTexto(t) {
-    const out = new Set(), s = deaccent(String(t || '')).toUpperCase();
-    for (const m of s.matchAll(/\bSAL(?:IDA)?S?\s*[.:Nº°]*\s*((?:0*\d{1,2}\s*(?:,|Y|E|-|\/|\+|\s)\s*)*0*\d{1,2})(?!\d)/g)) m[1].split(/[^\d]+/).filter(Boolean).forEach(n => out.add(+n));
-    for (const m of s.matchAll(/\bS\s?0*(\d{1,2})(?![\d.])/g)) out.add(+m[1]);
+    const out = new Set();
+    // se mira cada trozo de la observación por separado («/», «,», «;», «.»); si el trozo habla de alumbrado,
+    // telecomunicaciones o cableado de otros, no es una salida de BT
+    const OTROS = /ALUMBR|TELEF|TELECO|TELCO|FIBRA|OPTIC|CLIENT|ACOMET|PARTICUL|ORANGE|MOVISTAR|VODAFONE|JAZZTEL|DIGI\b|CATV|CABLE\s*TV|ADSL|DATOS|SEMAFOR|AYUNTAM|MUNICIP|ABONAD|PRIVAD|AJEN|OTRA\s+COMPA|OTRA\s+EMPRESA|CTO\b|CAJA\s+DE\s+EMPALME/;
+    deaccent(String(t || '')).toUpperCase().split(/[\/;]|\.\s|\n/).forEach(trozo => {
+      if (OTROS.test(trozo)) return;
+      // «SAL01», «SAL 2», «SALIDA 2», «SALIDAS 2, 3 Y 4»
+      for (const m of trozo.matchAll(/\bSAL(?:IDA)?S?\s*(?:N[ºO°.]*\s*)?((?:0*\d{1,2}\s*(?:,|\bY\b|\bE\b|-|\+)\s*)*0*\d{1,2})(?![\d.,]\d)(?!\s*(?:M\b|MTS|METROS|KV|V\b|A\b|MM))/g)) m[1].split(/[^\d]+/).filter(Boolean).forEach(n => out.add(+n));
+      // «S01», «S02»… (dos cifras, como se escriben las salidas)
+      for (const m of trozo.matchAll(/\bS\s?(0\d|1\d)(?![\d.,]\d)\b/g)) out.add(+m[1]);
+    });
     out.delete(0);
-    return [...out];
+    return [...out].filter(n => n <= 20);
   }
 
   // ───────── Revisión de las tablas de AppSheet (datos cruzados entre CT, VK y fotos) ─────────
