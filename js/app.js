@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.25.0';
+  const APP_VERSION = '1.26.0';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1439,7 +1439,9 @@
   const SAL_RE = 'SAL(?:IDA)?\\s*0*(\\d+)';
   function leerLineaComp(l) {
     const L = String(l).trim().toUpperCase().replace(/\s+/g, ' ');
-    let m = L.match(new RegExp(`^${SAL_RE} (\\d+) ?- ?(\\d+) ${SAL_RE}$`));
+    let m = L.match(new RegExp(`^${SAL_RE} (?:TODA|ENTERA|COMPLETA) ${SAL_RE}$`));
+    if (m) return { tipo: 'toda', base: +m[1], sal: +m[2] };
+    m = L.match(new RegExp(`^${SAL_RE} (\\d+) ?- ?(\\d+) ${SAL_RE}$`));
     if (m) return { tipo: 'junto', base: +m[1], desde: +m[2], hasta: +m[3], sal: +m[4] };
     m = L.match(new RegExp(`^(\\d+) ?- ?(\\d+) ${SAL_RE}$`));
     if (m) return { tipo: 'junto', base: null, desde: +m[1], hasta: +m[2], sal: +m[3] };
@@ -1459,6 +1461,7 @@
     lista.innerHTML = ls.length ? ls.map((l, i) => {
       const x = leerLineaComp(l), av = avisosDe(l);
       const txt = !x ? `<code>${esc(l)}</code>`
+        : x.tipo === 'toda' ? `${chipSal(x.sal)} va junto a la ${chipSal(x.base)} en <b>toda la salida</b>, de principio a fin`
         : x.tipo === 'junto' ? `${chipSal(x.sal)} va junto a ${x.base ? 'la ' + chipSal(x.base) : 'la red'} del apoyo <b>${nomAp(x.desde)}</b> al <b>${nomAp(x.hasta)}</b>`
         : `${chipSal(x.sal)} pasa por los apoyos <b>${x.apoyos.map(nomAp).join(' → ')}</b>`;
       return `<div class="comp-it${av.length ? ' mal' : ''}"><span class="txt">${txt}${av.length ? `<div class="info" style="color:var(--aviso)">${av.map(esc).join('<br>')}</div>` : ''}</span><button class="sec peq" data-quitar-comp="${i}">Quitar</button></div>`;
@@ -1480,13 +1483,14 @@
     form.innerHTML = `<div class="comp-form">
       <div class="modos"><button class="modo${modo === 'junto' ? ' on' : ''}" data-modo="junto">Va junto a otra salida</button><button class="modo${modo === 'rec' ? ' on' : ''}" data-modo="rec">Recorrido por apoyos sueltos</button></div>
       <div data-panel="junto"${modo === 'junto' ? '' : ' hidden'}>
-        <div class="comp-frase">La <select id="cjSal">${optSal(otra, todas)}</select> va junto a la <select id="cjBase">${optSal(base, sals)}</select>
-          desde el apoyo <select id="cjDesde"></select> hasta el <select id="cjHasta"></select>
+        <div class="comp-frase">La <select id="cjSal">${optSal(otra, todas)}<option value="__n">Otra…</option></select> va junto a la <select id="cjBase">${optSal(base, sals)}</select>
+          <select id="cjTramo"><option value="toda">en toda la salida</option><option value="parte">solo en una parte</option></select>
+          <span id="cjParte" hidden>desde el apoyo <select id="cjDesde"></select> hasta el <select id="cjHasta"></select></span>
           <button class="peq" id="cjAnadir">Añadir</button></div>
-        <div class="info" style="margin-top:6px">Por ejemplo: la SAL02 va junto a la SAL01 desde el apoyo 4 hasta el 9. Si luego solo sigue con otra, añade otra línea.</div>
+        <div class="info" style="margin-top:6px">La salida que va junto no necesita tener apoyos en la tabla: si la SAL02 va con la SAL01 de principio a fin, apunta solo los apoyos de la SAL01 y elige «en toda la salida». Si solo comparten un trozo, elige «solo en una parte» y los apoyos (por ejemplo, del 4 al 9).</div>
       </div>
       <div data-panel="rec"${modo === 'rec' ? '' : ' hidden'}>
-        <div class="comp-frase">La <select id="crSal">${optSal(otra, todas)}</select> pasa por estos apoyos, en orden (pulsa los números):</div>
+        <div class="comp-frase">La <select id="crSal">${optSal(otra, todas)}<option value="__n">Otra…</option></select> pasa por estos apoyos, en orden (pulsa los números):</div>
         <div class="comp-apoyos"><div class="g"><b>PT</b><button data-ap="0">0</button></div>${sals.map(sl => `<div class="g"><b>${C.salName(sl)}</b>${porSal[sl].map(a => `<button data-ap="${a}">${a}</button>`).join('')}</div>`).join('')}</div>
         <div class="comp-seq" id="crSeq"></div>
         <div class="acciones" style="margin-top:8px"><button class="peq" id="crAnadir">Añadir recorrido</button><button class="sec peq" id="crBorrar">Deshacer el último</button><button class="sec peq" id="crVaciar">Limpiar</button></div>
@@ -1510,7 +1514,16 @@
     const b = e.target.closest('[data-quitar-comp]'); if (!b) return;
     const ls = lineasComp(); ls.splice(+b.dataset.quitarComp, 1); escribirComp(ls); pintarComp();
   });
-  $('compForm').addEventListener('change', e => { if (e.target.id === 'cjBase') rellenarDesdeHasta(); });
+  $('compForm').addEventListener('change', e => {
+    if (e.target.id === 'cjBase') rellenarDesdeHasta();
+    if (e.target.id === 'cjTramo') $('cjParte').hidden = e.target.value !== 'parte';
+    if (e.target.id === 'cjSal' || e.target.id === 'crSal') {
+      if (e.target.value !== '__n') return;
+      const v = prompt('Número de salida (por ejemplo 12 o SAL12):', ''); const mm = String(v || '').toUpperCase().match(/^\s*(?:SAL(?:IDA)?\s*)?0*(\d+)\s*$/);
+      if (!mm) { e.target.selectedIndex = 0; return; }
+      const o = document.createElement('option'); o.value = mm[1]; o.textContent = C.salName(+mm[1]); e.target.insertBefore(o, e.target.lastElementChild); e.target.value = mm[1];
+    }
+  });
   $('compForm').addEventListener('click', e => {
     const t = e.target.closest('button'); if (!t) return;
     if (t.dataset.modo) { estado.compModo = t.dataset.modo; estado.compFirma = ''; pintarComp(); return; }
@@ -1525,6 +1538,7 @@
     if (t.id === 'cjAnadir') {
       const s2 = +$('cjSal').value, b = +$('cjBase').value, d = +$('cjDesde').value, h = +$('cjHasta').value;
       if (s2 === b) { alert('Elige dos salidas distintas.'); return; }
+      if ($('cjTramo').value === 'toda') { anadirLineaComp(`${C.salName(b)} TODA ${C.salName(s2)}`); return; }
       if (d === h) { alert('El apoyo de inicio y el de fin tienen que ser distintos.'); return; }
       anadirLineaComp(`${C.salName(b)} ${d}-${h} ${C.salName(s2)}`);
     }

@@ -466,6 +466,17 @@
         model.notas.push(`Recorrido de ${salName(sd)}: ${nodos.map(n => n.esPT ? 0 : n.apoyo).join('-')} → ${nComp} tramo${nComp === 1 ? '' : 's'} compartido${nComp === 1 ? '' : 's'} (paralela) y ${nAd} tramo${nAd === 1 ? '' : 's'} nuevo${nAd === 1 ? '' : 's'} que no estaba${nAd === 1 ? '' : 'n'} en la tabla.`);
         return;
       }
+      // Salida entera: "SAL01 TODA SAL02" → la SAL02 va junto a la SAL01 en todos sus tramos (de principio a fin, con sus ramas)
+      const toda = L.match(/^SAL(?:IDA)?\s*0*(\d+)\s+(?:TODA|ENTERA|COMPLETA)\s+SAL(?:IDA)?\s*0*(\d+)$/);
+      if (toda) {
+        const sb = +toda[1], sd = +toda[2];
+        const ts = model.tramos.filter(t => t.dist != null && t.salida === sb);
+        if (!ts.length) { model.avisos.push(`Tramo compartido "${l}": la ${salName(sb)} no tiene tramos en la tabla.`); return; }
+        if (sb === sd) { model.avisos.push(`Tramo compartido "${l}": las dos salidas son la misma.`); return; }
+        let n = 0; ts.forEach(t => { if (marcarCompartido(t, sd)) n++; });
+        model.notas.push(`Tramo compartido: ${salName(sd)} va junto a la ${salName(sb)} en toda la salida (${n} tramo${n === 1 ? '' : 's'}, línea paralela).`);
+        return;
+      }
       const sals = [...L.matchAll(/SAL(?:IDA)?\s*0*(\d+)/g)].map(m => +m[1]);
       const ap = L.replace(/SAL(?:IDA)?\s*0*\d+/g, ' ').match(/(\d+)\s*(?:-|–|A|AL|HASTA)\s*(\d+)/);
       if (!ap || !sals.length) { model.avisos.push(`No entiendo "${l}". Escribe el recorrido de la salida, por ejemplo "SAL03: 0, 12, 7, 13", o un tramo compartido como "1-6 SAL02".`); return; }
