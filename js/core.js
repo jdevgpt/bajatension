@@ -422,13 +422,15 @@
     const usosPorTramo = new Map();
     model.adicionales = [];
     const tramoEntre = (a, b) => model.tramos.find(t => t.dist != null && ((t.a === a && t.b === b) || (t.a === b && t.b === a)));
+    let lineaAct = -1; // línea del recuadro que está marcando (para poder quitar un tramo suelto de una línea larga)
     const marcarCompartido = (t, sd) => {
       const usos = usosPorTramo.get(t) || []; if (usos.includes(sd)) return false;
       usos.push(sd); usosPorTramo.set(t, usos);
-      model.compartidos.push({ tramo: t, salida: sd, orden: usos.length });
+      model.compartidos.push({ tramo: t, salida: sd, orden: usos.length, linea: lineaAct });
       return true;
     };
-    lineas.forEach(l => {
+    lineas.forEach((l, li) => {
+      lineaAct = li;
       const L = deaccent(l).toUpperCase().replace(/\s+/g, ' ');
       // Modo recorrido: "SAL03: 0, 12, 7, 13, 14" → la salida pasa por esos apoyos en ese orden
       const rec = L.match(/^SAL(?:IDA)?\s*0*(\d+)\s*[:=]?\s*((?:\d+\s*[,;\-–\s]\s*)+\d+)\s*$/);
@@ -458,7 +460,7 @@
           if (t && t.salida === sd) continue;              // ya es un tramo de esta salida
           if (t) { if (marcarCompartido(t, sd)) nComp++; continue; } // tramo de otra salida → paralela
           if (!model.adicionales.some(x => x.salida === sd && ((x.a === a && x.b === b) || (x.a === b && x.b === a)))) {
-            model.adicionales.push({ a, b, salida: sd, cuadro: +(a.esPT ? b : a).cuadro || 1, dist: haversine(a.coords, b.coords) }); nAd++;
+            model.adicionales.push({ a, b, salida: sd, cuadro: +(a.esPT ? b : a).cuadro || 1, dist: haversine(a.coords, b.coords), linea: li }); nAd++;
           }
         }
         model.notas.push(`Recorrido de ${salName(sd)}: ${nodos.map(n => n.esPT ? 0 : n.apoyo).join('-')} → ${nComp} tramo${nComp === 1 ? '' : 's'} compartido${nComp === 1 ? '' : 's'} (paralela) y ${nAd} tramo${nAd === 1 ? '' : 's'} nuevo${nAd === 1 ? '' : 's'} que no estaba${nAd === 1 ? '' : 'n'} en la tabla.`);

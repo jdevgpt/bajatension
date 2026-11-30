@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.17.0';
+  const APP_VERSION = '1.17.1';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1009,13 +1009,29 @@
     if (!ls.some(x => normLinea(x) === normLinea(nueva))) ls.push(nueva);
     escribirComp(ls);
   }
+  // Reescribe el recuadro de recorridos tramo a tramo («SAL01 3-4 SAL02»), quitando lo indicado y con los números que se pidan.
+  //   quitar(c) → true para el compartido que se elimina · num(n) → número de apoyo que se escribe para el nodo n
+  function lineasTramoATramo(m, lineasIdx, quitar, num) {
+    num = num || (n => n.esPT ? 0 : n.apoyo);
+    const out = [];
+    (m.compartidos || []).filter(c => lineasIdx.has(c.linea) && !(quitar && quitar(c))).forEach(c => {
+      out.push(`${C.salName(c.tramo.salida)} ${num(c.tramo.a)}-${num(c.tramo.b)} ${C.salName(c.salida)}`);
+    });
+    (m.adicionales || []).filter(a => lineasIdx.has(a.linea)).forEach(a => { out.push(`${C.salName(a.salida)}: ${num(a.a)}, ${num(a.b)}`); });
+    return out;
+  }
   function quitarSalidaTramo(f, d) {
-    const t = tramoQueLlega(f); if (!t) return;
-    const quitar = normLinea(lineaComp(f, t, d));
+    const m = estado.secc.m, t = tramoQueLlega(f); if (!t) return;
     const ls = $('txtComp').value.split(/\r?\n/).filter(x => x.trim());
-    const quedan = ls.filter(x => normLinea(x) !== quitar);
-    if (quedan.length === ls.length) { alert(`Este tramo compartido con ${C.salName(d)} viene de una línea del recuadro «Recorrido de salidas…» que abarca más apoyos. Quítalo o cámbialo ahí.`); return; }
-    escribirComp(quedan);
+    const afectadas = new Set((m.compartidos || []).filter(c => c.tramo === t && c.salida === d).map(c => c.linea));
+    if (!afectadas.size) return;
+    // las líneas que marcaban ese tramo se sustituyen por sus tramos sueltos, sin el que se quita
+    const nuevas = [];
+    ls.forEach((l, i) => {
+      if (!afectadas.has(i)) { nuevas.push(l); return; }
+      lineasTramoATramo(m, new Set([i]), c => c.tramo === t && c.salida === d).forEach(x => nuevas.push(x));
+    });
+    escribirComp(nuevas);
   }
   $('secciones').addEventListener('click', e => {
     const tr = e.target.closest('tr[data-i]'); if (!tr) return;
@@ -1249,6 +1265,19 @@
     Object.keys(r.mapa).forEach(k => { if (!vals.has(k) && !(k in tot)) tot[k] = r.mapa[k]; });
     lsSet(LS.mapa, JSON.stringify(tot));
     $('txtMain').value = r.mainText; $('txtDef').value = r.defText; lsSet(LS.main, r.mainText); lsSet(LS.def, r.defText);
+    // los tramos compartidos del recuadro siguen a sus apoyos con los números nuevos
+    if ((m.compartidos || []).length || (m.adicionales || []).length) {
+      const nuevoDe = new Map(prop.map(x => [x.node, x.nuevo]));
+      const lsC = $('txtComp').value.split(/\r?\n/).filter(x => x.trim());
+      const usadas = new Set((m.compartidos || []).map(c => c.linea).concat((m.adicionales || []).map(a => a.linea)));
+      const toca = (m.compartidos || []).some(c => nuevoDe.has(c.tramo.a) || nuevoDe.has(c.tramo.b)) || (m.adicionales || []).some(a => nuevoDe.has(a.a) || nuevoDe.has(a.b));
+      if (toca) {
+        const num = n => n.esPT ? 0 : (nuevoDe.has(n) ? nuevoDe.get(n) : n.apoyo);
+        const nuevas = [];
+        lsC.forEach((l, i) => { if (!usadas.has(i)) nuevas.push(l); else lineasTramoATramo(m, new Set([i]), null, num).forEach(x => nuevas.push(x)); });
+        $('txtComp').value = [...new Set(nuevas)].join('\n'); lsSet(LS.comp, $('txtComp').value);
+      }
+    }
     infoTabla($('txtMain'), 'infoMain'); infoTabla($('txtDef'), 'infoDef');
     estado.fotos.forEach(f => { f.nombre = renombrar(f.orig); });
     estado.fotoElegida = {}; pintarSecciones(); if (estado.fotos.length) pintarFotos();
