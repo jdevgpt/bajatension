@@ -1020,6 +1020,48 @@
     }
     return { mainText: mainOut, defText: defOut, cambios, quitadas, revisar, mapaVK, mapaFotos, ct };
   }
+
+  // ───────── Varios centros: separa las hojas de AppSheet por centro (según el VK) ─────────
+  function separarCentros(mainText, defText) {
+    const sep = t => /\t/.test(t) ? '\t' : ';';
+    const lm = String(mainText || '').replace(/\r\n?/g, '\n').split('\n').filter(l => l.trim());
+    const filas = lm.map(l => l.split(sep(mainText)));
+    const datos = filas.filter(c => /^-?\d+$/.test(trim(c[1] || '')));
+    const cab = filas.filter(c => !/^-?\d+$/.test(trim(c[1] || '')));
+    // columna del VK
+    let iv = -1, best = 0; const nCol = Math.max(0, ...datos.map(c => c.length));
+    for (let k = 5; k < nCol; k++) { const n = datos.filter(c => RE_VK.test(trim(c[k] || ''))).length; if (n > best) { best = n; iv = k; } }
+    const ctFila = c => { const v = iv >= 0 ? ctDeVK(trim(c[iv] || '')) : ''; return v || trim(c[1]); };
+    const centros = new Map();
+    const de = ct => { if (!centros.has(ct)) centros.set(ct, { ct, main: [], def: [], nPos: 0, nDef: 0 }); return centros.get(ct); };
+    datos.forEach(c => { const x = de(ctFila(c)); x.main.push(c.join(sep(mainText))); x.nPos++; });
+    // defectos: CT del VK (columna POSICIÓN o nombre de la imagen) o, si no, la columna CT
+    const ld = String(defText || '').replace(/\r\n?/g, '\n').split('\n').filter(l => l.trim());
+    const sinCentro = [];
+    ld.forEach(l => {
+      const c = l.split(sep(defText));
+      const vk = c.map(trim).find(v => RE_VK.test(v)) || c.map(v => vkDeRuta(v)).find(Boolean) || '';
+      let ct = ctDeVK(vk);
+      if (!ct) { const carpeta = c.map(v => String(v).match(/Defecto_Images\/(\d+)\//i)).find(Boolean); if (carpeta) ct = carpeta[1]; }
+      if (!ct) { const n = c.map(trim).find(v => /^\d{3,6}$/.test(v) && centros.has(v)); if (n) ct = n; }
+      if (!ct) { if (!/C[OÓ]DIGO|DESCRIPCI|POSICI/i.test(l)) sinCentro.push(l); return; }
+      const x = de(ct); x.def.push(l); x.nDef++;
+    });
+    const out = [...centros.values()].filter(x => x.nPos).map(x => ({ ct: x.ct, main: x.main.join('\n'), def: x.def.join('\n'), nPos: x.nPos, nDef: x.nDef }));
+    out.sort((a, b) => (+a.ct) - (+b.ct));
+    const soloDef = [...centros.values()].filter(x => !x.nPos && x.nDef).map(x => x.ct);
+    return { centros: out, soloDefectos: soloDef, sinCentro, cabecera: cab.length };
+  }
+  // CT al que pertenece una foto por su nombre (o su carpeta), entre los CT conocidos
+  function ctDeFoto(ruta, cts) {
+    const partes = String(ruta).split(/[\\/]/), base = partes.pop();
+    const carpeta = partes.reverse().find(p => cts.includes(p)); if (carpeta) return carpeta;
+    const m = base.match(/^(?:PT\s*)?(\d+)/i); if (!m) return '';
+    const d = m[1];
+    if (/^(?:PT\s*)?\d+_\d+_\d+_\d+/i.test(base)) return cts.includes(d) ? d : '';
+    return cts.filter(c => d.startsWith(c)).sort((a, b) => b.length - a.length)[0] || '';
+  }
+
   // Nombre de una foto del ZIP con el VK corregido (antes del renombrado de RenombrarImagenes)
   function corregirNombreFoto(nombre, mapaVK, mapaFotos) {
     const exacto = mapaFotos && mapaFotos[String(nombre).toLowerCase()];
@@ -1501,7 +1543,7 @@
     return { avisos, nFotos: imgs.length };
   }
 
-  const api = { salidasEnTexto, revisarAppsheet, corregirNombreFoto, renombrarFotosCampo, medirKml, tablaDesdeKmz, numeracionSeguida, SECCIONES, filasSecciones, editarTabla, normSeccion, analizarNumeracion, propuestaCompactar, propuestaCambio, renumerar, haversine, parseCoords, splitTable, parseMain, parseDefects, buildModel, asociarFotos, buildKml, leyendaFilas, distancias,
+  const api = { separarCentros, ctDeFoto, salidasEnTexto, revisarAppsheet, corregirNombreFoto, renombrarFotosCampo, medirKml, tablaDesdeKmz, numeracionSeguida, SECCIONES, filasSecciones, editarTabla, normSeccion, analizarNumeracion, propuestaCompactar, propuestaCambio, renumerar, haversine, parseCoords, splitTable, parseMain, parseDefects, buildModel, asociarFotos, buildKml, leyendaFilas, distancias,
     parseKml, buildAnexo, anexoSheetXml, anexoWorkbookXml, anexoRichData, anexoContentTypes, anexoWorkbookRels, GRAVEDAD_DEFECTO, generarAnexoXlsx, normTipo, claseTipo, tieneCGP, salHex, salName, fmtMiles, pad2, upperEs, excelSerialToDate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);

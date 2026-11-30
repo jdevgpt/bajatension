@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.17.3';
+  const APP_VERSION = '1.18.0';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -34,35 +34,55 @@
     if (t.includes('�')) t = new TextDecoder('windows-1252').decode(buf);
     return t;
   }
-  async function xlsxATexto(buf) {
+  async function xlsxATexto(buf) { return (await xlsxHojas(buf))[0].texto; }
+  // Todas las hojas de un .xlsx como texto separado por tabuladores
+  async function xlsxHojas(buf) {
     const z = await JSZip.loadAsync(buf);
     const P = s => new DOMParser().parseFromString(s, 'application/xml');
     const wb = P(await z.file('xl/workbook.xml').async('string'));
-    const rid = wb.getElementsByTagName('sheet')[0].getAttribute('r:id');
     const rels = P(await z.file('xl/_rels/workbook.xml.rels').async('string'));
-    let target = [...rels.getElementsByTagName('Relationship')].find(r => r.getAttribute('Id') === rid).getAttribute('Target');
-    target = target.replace(/^\//, '').replace(/^(?!xl\/)/, 'xl/');
     const ss = [];
     if (z.file('xl/sharedStrings.xml')) {
       const d = P(await z.file('xl/sharedStrings.xml').async('string'));
       [...d.getElementsByTagName('si')].forEach(si => ss.push([...si.getElementsByTagName('t')].map(t => t.textContent).join('')));
     }
-    const sh = P(await z.file(target).async('string'));
-    const colN = ref => { let n = 0; for (const ch of ref.replace(/\d+/g, '')) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
-    const filas = [];
-    [...sh.getElementsByTagName('row')].forEach(row => {
-      const f = [];
-      [...row.getElementsByTagName('c')].forEach(c => {
-        const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
-        let val = '';
-        if (t === 's' && v) val = ss[+v.textContent] || '';
-        else if (t === 'inlineStr') val = [...c.getElementsByTagName('t')].map(x => x.textContent).join('');
-        else if (v) val = v.textContent;
-        f[colN(c.getAttribute('r'))] = String(val).replace(/[\t\n\r]+/g, ' ');
+    // estilos de fecha (para pasar 46338 → 12/11/2026)
+    const fechaEstilo = new Set();
+    if (z.file('xl/styles.xml')) {
+      const st = P(await z.file('xl/styles.xml').async('string'));
+      const fmts = {}; [...st.getElementsByTagName('numFmt')].forEach(f => { fmts[f.getAttribute('numFmtId')] = f.getAttribute('formatCode') || ''; });
+      const xfs = st.getElementsByTagName('cellXfs')[0];
+      if (xfs) [...xfs.getElementsByTagName('xf')].forEach((xf, i) => {
+        const id = +xf.getAttribute('numFmtId'), code = fmts[id] || '';
+        if ((id >= 14 && id <= 22) || (/[dy]/i.test(code) && !/\[h\]|^h|^\[?m+\]?:s/i.test(code))) fechaEstilo.add(i);
       });
-      filas.push(Array.from(f, x => x == null ? '' : x).join('\t'));
-    });
-    return filas.join('\n');
+    }
+    const aFecha = n => { const d = new Date(Math.round((n - 25569) * 86400000)); return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`; };
+    const colN = ref => { let n = 0; for (const ch of ref.replace(/\d+/g, '')) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+    const out = [];
+    for (const sheet of [...wb.getElementsByTagName('sheet')]) {
+      const rid = sheet.getAttribute('r:id');
+      let target = [...rels.getElementsByTagName('Relationship')].find(r => r.getAttribute('Id') === rid).getAttribute('Target');
+      target = target.replace(/^\//, '').replace(/^(?!xl\/)/, 'xl/');
+      if (!z.file(target)) continue;
+      const sh = P(await z.file(target).async('string'));
+      const filas = [];
+      [...sh.getElementsByTagName('row')].forEach(row => {
+        const f = [];
+        [...row.getElementsByTagName('c')].forEach(c => {
+          const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
+          let val = '';
+          if (t === 's' && v) val = ss[+v.textContent] || '';
+          else if (t === 'inlineStr') val = [...c.getElementsByTagName('t')].map(x => x.textContent).join('');
+          else if (v) { val = v.textContent; const sI = c.getAttribute('s'); if (sI != null && fechaEstilo.has(+sI) && /^\d+(\.\d+)?$/.test(val) && +val > 20000 && +val < 80000) val = aFecha(+val); }
+          f[colN(c.getAttribute('r'))] = String(val).replace(/[\t\n\r]+/g, ' ');
+        });
+        filas.push(Array.from(f, x => x == null ? '' : x).join('\t'));
+      });
+      out.push({ nombre: sheet.getAttribute('name') || '', texto: filas.join('\n') });
+    }
+    if (!out.length) throw new Error('El Excel no tiene hojas legibles.');
+    return out;
   }
   [['fMain', 'txtMain', 'infoMain', LS.main], ['fDef', 'txtDef', 'infoDef', LS.def]].forEach(([fi, ta, info, k]) => {
     $(fi).addEventListener('change', async e => {
@@ -250,7 +270,12 @@
   });
 
   $('btnNuevo').addEventListener('click', () => {
-    if (!confirm('¿Empezar un proyecto nuevo? Se borra todo lo del proyecto actual: tablas, correcciones, fotos, KMZ, captura del ANEXO I, ANEXO III, datos del informe/certificado y el envío pendiente al informe.')) return;
+    if (!confirm('¿Empezar un proyecto nuevo? Se borra todo lo del proyecto actual: tablas, correcciones, fotos, KMZ, captura del ANEXO I, ANEXO III, datos del informe/certificado y el envío pendiente al informe.' + (estado.lote ? '\n\n(El lote de varios centros se conserva.)' : ''))) return;
+    reiniciarProyecto();
+    if (estado.lote) { estado.lote.actual = null; guardarLote(); pintarLote(); }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  function reiniciarProyecto() {
     // pantalla
     $('txtMain').value = ''; $('txtDef').value = ''; $('txtComp').value = ''; $('chkSuf1').checked = false;
     $('res1').innerHTML = ''; $('res2').innerHTML = ''; $('infoMain').textContent = ''; $('infoDef').textContent = '';
@@ -273,8 +298,132 @@
     // memoria del navegador (el orden de gravedad es un ajuste y se conserva)
     [LS.main, LS.def, LS.suf, LS.comp, LS.orig, LS.mapa, LS.vk, LS.vkf, LS.rev, 'bajatension.compAuto', 'jdev_kmz_informe'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
     pintarFotos(); actualizarBtnExcel(); pintarNumeracion(); $('detSecc').open = false; $('secciones').innerHTML = '';
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+
+  // ───────── VARIOS CENTROS: Excel de AppSheet con varios CT + ZIP de fotos con todos ─────────
+  const LS_LOTE = 'bajatension.lote', CLAVES_CENTRO = [LS.main, LS.def, LS.comp, LS.suf, LS.orig, LS.mapa, LS.vk, LS.vkf, LS.rev, 'bajatension.compAuto'];
+  estado.lote = lsJson(LS_LOTE, null); estado.loteFotos = [];
+  function guardarLote() { try { if (estado.lote) localStorage.setItem(LS_LOTE, JSON.stringify(estado.lote)); else localStorage.removeItem(LS_LOTE); } catch (e) { alert('No caben más datos en el navegador: ' + e.message); } }
+  const claveGuardado = ct => 'bajatension.lote.c.' + ct;
+  function guardarCentroActual() {
+    const ct = estado.lote && estado.lote.actual; if (!ct) return;
+    const o = {}; CLAVES_CENTRO.forEach(k => { const v = lsGet(k); if (v) o[k] = v; });
+    o.descartadas = (estado.descartadas || []).filter(f => !f.otroCentro).map(f => ({ crudo: f.crudo, destino: f.destinoDesc, por: f.descartadaPor }));
+    o.suf1 = $('chkSuf1').checked;
+    try { localStorage.setItem(claveGuardado(ct), JSON.stringify(o)); } catch (e) {}
+  }
+  function fotosDelCentro(ct) {
+    return estado.loteFotos.filter(x => x.ct === ct).map(x => nuevaFoto(x.ruta, x.leerOriginal, x.origen));
+  }
+  async function abrirCentro(ct) {
+    const c = estado.lote.centros.find(x => x.ct === ct); if (!c) return;
+    guardarCentroActual();
+    reiniciarProyecto();
+    const g = lsJson(claveGuardado(ct), null);
+    if (g) CLAVES_CENTRO.forEach(k => { if (g[k] != null) lsSet(k, g[k]); });
+    else { lsSet(LS.main, c.main); lsSet(LS.def, c.def); }
+    $('txtMain').value = lsGet(LS.main); $('txtDef').value = lsGet(LS.def); $('txtComp').value = lsGet(LS.comp); $('chkSuf1').checked = !!(g && g.suf1);
+    estado.mapaVK = lsJson(LS.vk, {}); estado.mapaFotos = lsJson(LS.vkf, {}); estado.revAplicada = lsJson(LS.rev, null);
+    estado.lote.actual = ct; guardarLote();
+    estado.fotos = fotosDelCentro(ct);
+    infoTabla($('txtMain'), 'infoMain'); infoTabla($('txtDef'), 'infoDef');
+    ['txtMain', 'txtDef'].forEach(id => $(id).dispatchEvent(new Event('input')));
+    renombrarCampo();
+    // repetidas ya elegidas en este centro
+    if (g && g.descartadas && g.descartadas.length) {
+      g.descartadas.forEach(d => { const f = estado.fotos.find(x => x.crudo === d.crudo); if (f) { f.descartadaPor = d.por || 'elegida'; f.destinoDesc = d.destino; estado.descartadas.push(f); } });
+      estado.fotos = estado.fotos.filter(f => !f.descartadaPor); renombrarCampo();
+    }
+    pintarFotos(); pintarLote();
+    await new Promise(r => setTimeout(r, 900)); // revisión, numeración y comprobación (van con retardo)
+    $('paso1').scrollIntoView({ behavior: 'smooth' });
+  }
+  function estadoCentro(ct) {
+    let p = {}; try { p = (JSON.parse(localStorage.getItem('jdev_pasos') || '{}') || {})[String(ct).replace(/^0+(?=\d)/, '')] || {}; } catch (e) {}
+    let inf = false; try { inf = !!(JSON.parse(localStorage.getItem('jdev_informes') || '{}') || {})[String(ct).replace(/^0+(?=\d)/, '')]; } catch (e) {}
+    return inf ? '📄 Informe' : p.excel ? '📊 ANEXO III' : p.captura ? '🖼️ Captura' : p.kmz ? '🗺️ KMZ' : (lsJson(claveGuardado(ct), null) ? '✏️ En curso' : 'Pendiente');
+  }
+  function pintarLote() {
+    const z = $('loteLista'); if (!z) return;
+    const L = estado.lote;
+    $('btnQuitarLote').hidden = !L; $('btnKmzLote').hidden = !L;
+    if (!L) { z.innerHTML = ''; return; }
+    const nF = ct => estado.loteFotos.filter(x => x.ct === ct).length;
+    z.innerHTML = `<div class="info">${esc(L.archivo || '')}: ${L.centros.length} centro${L.centros.length === 1 ? '' : 's'}${estado.loteFotos.length ? ` · ${estado.loteFotos.length} fotos cargadas` : ' · sin fotos cargadas (sube los ZIP)'}${L.sinFoto ? ` · ${L.sinFoto} foto${L.sinFoto === 1 ? '' : 's'} sin centro` : ''}.</div>`
+      + `<div class="scroll"><table><tr><th>CT</th><th>Provincia</th><th>Apoyos</th><th>Defectos</th><th>Fotos</th><th>Estado</th><th></th></tr>`
+      + L.centros.map(c => `<tr${L.actual === c.ct ? ' style="background:var(--naranja-claro)"' : ''}><td><b>${esc(c.ct)}</b></td><td>${esc(provinciaCentro(c.ct).nombre)}</td><td>${c.nPos}</td><td>${c.nDef}</td><td>${nF(c.ct)}</td><td>${estadoCentro(c.ct)}</td><td>${L.actual === c.ct ? '<b>Abierto</b>' : `<button class="peq" data-abrir="${esc(c.ct)}">Abrir</button>`}</td></tr>`).join('')
+      + '</table></div>' + (L.soloDefectos && L.soloDefectos.length ? `<div class="t-aviso">Defectos de centros que no están en la hoja de posiciones: ${L.soloDefectos.map(esc).join(', ')}.</div>` : '');
+  }
+  $('loteLista').addEventListener('click', e => { const b = e.target.closest('[data-abrir]'); if (b) abrirCentro(b.dataset.abrir); });
+  zonaDrop($('dropLote'), $('fLote'), async files => {
+    const xl = files.find(f => /\.xlsx$/i.test(f.name)); const zips = files.filter(f => /\.zip$/i.test(f.name));
+    if (xl) {
+      try {
+        const hojas = await xlsxHojas(await xl.arrayBuffer());
+        const hp = hojas.find(h => /POSICI/i.test(h.nombre)) || hojas[0];
+        const hd = hojas.find(h => /DEFECT/i.test(h.nombre)) || hojas.find(h => h !== hp && h.texto.trim());
+        const r = C.separarCentros(hp.texto, hd ? hd.texto : '');
+        if (!r.centros.length) throw new Error('no encuentro filas de posiciones con CT y VK en la hoja «' + hp.nombre + '».');
+        if (estado.lote && !confirm('Ya hay un lote cargado. ¿Sustituirlo por el de ' + xl.name + '? (Lo hecho en cada centro se conserva.)')) return;
+        guardarCentroActual();
+        estado.lote = { archivo: xl.name, centros: r.centros, soloDefectos: r.soloDefectos, actual: null };
+        guardarLote();
+      } catch (er) { alert('No se pudo leer ' + xl.name + ': ' + er.message); return; }
+    }
+    if (zips.length) await cargarFotosLote(zips, files);
+    pintarLote();
   });
+  zonaDrop($('dropLoteDef'), $('fLoteDef'), async files => { await cargarFotosLote(files.filter(f => /\.zip$/i.test(f.name)), files, 'def'); pintarLote(); });
+  async function cargarFotosLote(zips, files, origen) {
+    if (!estado.lote) { alert('Carga primero el Excel con los centros.'); return; }
+    const cts = estado.lote.centros.map(c => c.ct);
+    $('loteLista').insertAdjacentHTML('afterbegin', '<div class="info" id="loteLeyendo">Leyendo fotos…</div>');
+    let sin = 0;
+    for (const f of zips) {
+      try {
+        const z = await JSZip.loadAsync(f);
+        z.forEach((path, entry) => {
+          if (entry.dir || /(^|\/)(__MACOSX|\.)/.test(path) || !ES_IMG.test(path)) return;
+          const ct = C.ctDeFoto(path, cts); if (!ct) { sin++; return; }
+          const o = origen || (/Defecto_Images|ZOBX|[A-Z]\d{2}[A-Z]\b/i.test(path) ? 'def' : 'pos');
+          if (!estado.loteFotos.some(x => x.ruta === path && x.ct === ct)) estado.loteFotos.push({ ruta: path, ct, origen: o, leerOriginal: () => entry.async('uint8array') });
+        });
+      } catch (e) { alert('No se pudo abrir ' + f.name + ': ' + e.message); }
+    }
+    estado.lote.sinFoto = (estado.lote.sinFoto || 0) + sin; guardarLote();
+    // el centro abierto recibe sus fotos
+    if (estado.lote.actual) { const nuevas = fotosDelCentro(estado.lote.actual).filter(f => !estado.fotos.some(x => x.crudo === f.crudo)); if (nuevas.length) { estado.fotos.push(...nuevas); renombrarCampo(); pintarFotos(); } }
+  }
+  $('btnQuitarLote').addEventListener('click', () => {
+    if (!confirm('¿Quitar el lote de varios centros? Se borra la lista y lo guardado de cada centro (no lo que ya hayas descargado).')) return;
+    (estado.lote ? estado.lote.centros : []).forEach(c => { try { localStorage.removeItem(claveGuardado(c.ct)); } catch (e) {} });
+    estado.lote = null; estado.loteFotos = []; guardarLote(); pintarLote();
+  });
+  // KMZ de todos los centros que no tengan nada pendiente (sin correcciones ni avisos en la comprobación)
+  $('btnKmzLote').addEventListener('click', async () => {
+    const L = estado.lote; if (!L) return;
+    if (!confirm(`Se abrirá cada centro y se generará su KMZ si no tiene nada que revisar (correcciones de AppSheet, numeración, INICIO/FIN, secciones, fotos).\nLos que tengan algo pendiente se saltan y te los indico.\n\n¿Seguir con ${L.centros.length} centros?`)) return;
+    const b = $('btnKmzLote'); b.disabled = true;
+    const hechos = [], saltados = [];
+    const confirmOrig = window.confirm;
+    try {
+      for (const c of L.centros) {
+        b.textContent = `Centro ${c.ct}…`;
+        await abrirCentro(c.ct);
+        if (estado.revPendiente) { saltados.push(`${c.ct}: correcciones de AppSheet sin aplicar`); continue; }
+        const n = comprobar();
+        if (n) { saltados.push(`${c.ct}: ${n} grupo${n === 1 ? '' : 's'} de avisos en la comprobación`); continue; }
+        window.confirm = () => true;
+        try { await generarKmz(); } finally { window.confirm = confirmOrig; }
+        if (estado.kmzGenerado) hechos.push(c.ct); else saltados.push(`${c.ct}: no se pudo generar (mira el resultado del paso 1)`);
+        await new Promise(r => setTimeout(r, 600));
+      }
+    } finally { window.confirm = confirmOrig; b.disabled = false; b.textContent = 'Generar KMZ de los centros sin pendientes'; }
+    pintarLote();
+    $('loteRes').innerHTML = `<div class="ok-box">✔ KMZ generados: ${hechos.length ? hechos.join(', ') : 'ninguno'}.</div>` + (saltados.length ? `<div class="t-aviso"><b>Saltados (ábrelos y revísalos):</b></div>${listaAvisos(saltados, 't-aviso')}` : '');
+  });
+  setTimeout(pintarLote, 0); // cuando todo el script está cargado
 
   // ───────── leyenda (única imagen propia permitida) ─────────
   function leyendaPNG(filas) {
@@ -389,7 +538,8 @@
   }
 
   // ───────── PASO 1: KMZ ─────────
-  $('btnKmz').addEventListener('click', async () => {
+  $('btnKmz').addEventListener('click', () => generarKmz());
+  async function generarKmz() {
     if (!estado.fotos.length && !confirm('No has cargado el ZIP de fotos de posiciones.\n\n¿Generar el KMZ sin fotos?\n\nAceptar: generar sin fotos · Cancelar: volver para cargarlas')) { resaltar('dropFotos'); return; }
     if (estado.fotos.length && C.splitTable($('txtDef').value).length && !estado.fotos.some(f => f.origen === 'def') && !confirm('Hay tabla de defectos pero no has cargado el ZIP de fotos de defectos.\n\n¿Seguir sin las fotos de los defectos?\n\nAceptar: seguir · Cancelar: volver para cargarlo')) { resaltar('dropFotosDef'); return; }
     const nAv = comprobar();
@@ -424,7 +574,7 @@
     } catch (e) {
       console.error(e); $('res1').innerHTML = `<div class="res"><div class="err-box">${esc(e.message)}</div></div>`;
     } finally { btn.disabled = false; btn.textContent = 'Generar KMZ'; }
-  });
+  }
 
   function pintarRes1(m, ph, nombre) {
     const nApoyos = m.nodes.filter(n => !n.esPT).length, nCgp = m.nodes.filter(n => n.cgp).length;

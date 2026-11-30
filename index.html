@@ -122,6 +122,20 @@
 
 <main>
   <!-- PASO 1 -->
+  <section class="card" id="lote">
+    <h2><span class="paso">⧉</span> Varios centros <span class="opc">(opcional)</span></h2>
+    <p class="sub">Sube el Excel de AppSheet con varios centros (hoja de posiciones y hoja de defectos) y los ZIP de fotos con todos los CD. La app separa cada centro por su VK; ábrelos de uno en uno y sigue los pasos de abajo. Lo que hagas en cada centro se guarda al pasar a otro.</p>
+    <div class="dos">
+      <div><div class="drop" id="dropLote">Excel de AppSheet <b>y/o</b> ZIP de fotos de <b>posiciones</b><br>arrastra aquí o <u>pulsa para elegir</u></div>
+        <input type="file" id="fLote" accept=".xlsx,.zip" multiple></div>
+      <div><div class="drop" id="dropLoteDef">ZIP de fotos de <b>defectos</b><br>arrastra aquí o <u>pulsa para elegir</u></div>
+        <input type="file" id="fLoteDef" accept=".zip" multiple></div>
+    </div>
+    <div id="loteLista" style="margin-top:10px"></div>
+    <div class="acciones"><button class="sec" id="btnKmzLote" hidden>Generar KMZ de los centros sin pendientes</button><button class="sec peq" id="btnQuitarLote" hidden>Quitar lote</button></div>
+    <div id="loteRes"></div>
+  </section>
+
   <section class="card" id="paso1">
     <h2><span class="paso">1</span> Fotos y KMZ</h2>
     <p class="sub">Pega las tablas tal cual (copiadas de la hoja) o carga el archivo. Las tablas se guardan en este navegador para el paso 2.</p>
