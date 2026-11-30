@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.22.2';
+  const APP_VERSION = '1.23.0';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1738,7 +1738,7 @@
   // ───────── PWA y aviso de versión nueva ─────────
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
   // ───────── modo claro / oscuro ─────────
-  function pintarTema() { const o = document.documentElement.dataset.tema === 'oscuro'; $('btnTema').textContent = o ? '☀ Claro' : '☾ Oscuro'; const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = o ? '#141c26' : '#1e3a5a'; }
+  function pintarTema() { const o = document.documentElement.dataset.tema === 'oscuro'; $('btnTema').textContent = o ? 'Claro' : 'Oscuro'; const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = o ? '#141c26' : '#1e3a5a'; }
   $('btnTema').addEventListener('click', () => {
     const t = document.documentElement.dataset.tema === 'oscuro' ? 'claro' : 'oscuro';
     document.documentElement.dataset.tema = t; try { localStorage.setItem('bajatension.tema', t); } catch (e) {}

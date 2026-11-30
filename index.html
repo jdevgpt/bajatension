@@ -179,6 +179,11 @@
   .modal-tit{font-size:18px;font-weight:700;margin-bottom:10px}
   .modal-txt{font-size:15px;line-height:1.55;color:var(--texto-2)}
   .modal .acciones{justify-content:flex-end}
+  .ico{flex:none;pointer-events:none;margin-left:-2px}
+  button.peq .ico{width:15px;height:15px}
+  .ico.gira{animation:gira .9s linear infinite}
+  @keyframes gira{to{transform:rotate(360deg)}}
+  .ico-drop{display:block;margin:0 auto 6px;color:var(--primario);opacity:.85;pointer-events:none}
   .img-borde{border:1px solid var(--borde);border-radius:6px}
   .sel-fila td{background:var(--primario-suave)!important}
 </style>
@@ -196,14 +201,14 @@
       <h1>Baja Tensión</h1>
       <p>Paso 1: tablas y fotos → FOTOS ORIGINALES y KMZ. Paso 2: KMZ revisado y captura → ANEXO III. Paso 3: Informe / Certificado y carpeta final.</p>
     </div>
-    <div class="cab-bot"><button class="tema-cab" id="btnTema" title="Cambiar entre modo claro y oscuro">☾ Oscuro</button><button class="nuevo-cab" id="btnNuevo" title="Borra todo y empieza otro centro">＋ Nuevo proyecto</button></div>
+    <div class="cab-bot"><button class="tema-cab" id="btnTema" title="Cambiar entre modo claro y oscuro">Oscuro</button><button class="nuevo-cab" id="btnNuevo" title="Borra todo y empieza otro centro">Nuevo proyecto</button></div>
   </div>
 </header>
 
 <main>
   <!-- PASO 1 -->
   <section class="card" id="lote">
-    <h2><span class="paso">⧉</span> Varios centros <span class="opc">(opcional)</span></h2>
+    <h2><span class="paso"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></span> Varios centros <span class="opc">(opcional)</span></h2>
     <p class="sub">Sube el Excel de AppSheet con varios centros (hoja de posiciones y hoja de defectos) y los ZIP de fotos con todos los CD. La app separa cada centro por su VK; ábrelos de uno en uno y sigue los pasos de abajo. Lo que hagas en cada centro se guarda al pasar a otro.</p>
     <div class="dos">
       <div><div class="drop" id="dropLote">Excel de AppSheet <b>y/o</b> ZIP de fotos de <b>posiciones</b><br>arrastra aquí o <u>pulsa para elegir</u></div>
@@ -337,7 +342,7 @@
     </div>
   </section>
   <section class="card" id="metros">
-    <h2><span class="paso">📏</span> Comprobar metros y sacar ANEXO III de un KMZ</h2>
+    <h2><span class="paso"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.3 15.3 8.7 2.7a1 1 0 0 0-1.4 0L2.7 7.3a1 1 0 0 0 0 1.4l12.6 12.6a1 1 0 0 0 1.4 0l4.6-4.6a1 1 0 0 0 0-1.4z"/><path d="m7.5 10.5 2-2M10.5 13.5l2-2M13.5 16.5l2-2"/></svg></span> Comprobar metros y sacar ANEXO III de un KMZ</h2>
     <p class="sub">Sube uno o varios KMZ (de esta app, de los prompts o de Google Earth) y te digo los metros de líneas que tiene cada uno, por salida y en total. Cada línea dibujada cuenta entera: un tramo compartido por dos salidas cuenta dos veces. Después marca los que quieras y te saco su ANEXO III con los metros reales de cada tramo y el total.</p>
     <div class="drop" id="dropMetros">Arrastra aquí los KMZ o <u>pulsa para elegir</u></div>
     <input type="file" id="fMetros" accept=".kmz,.kml" multiple>
@@ -355,5 +360,6 @@
 <script src="js/defectos.js"></script>
 <script src="js/motor.js"></script>
 <script src="js/app.js"></script>
+<script src="js/iconos.js"></script>
 </body>
 </html>
