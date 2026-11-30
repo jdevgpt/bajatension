@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.17.2';
+  const APP_VERSION = '1.17.3';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -990,7 +990,17 @@
     const cl = estado.clipSecc;
     if (cl) h += `<div class="num-box" id="barraPegar" style="margin:8px 0">📋 Copiado el <b>apoyo ${esc(cl.de)}</b>: ${esc(cl.resumen)}. Marca los apoyos donde pegarlo
       <div class="acciones" style="margin-top:6px"><button class="peq" id="btnPegar">Pegar en los marcados</button><button class="sec peq" id="btnMarcarSal">Marcar todos los de ${esc(C.salName(cl.salida))}</button><button class="sec peq" id="btnCancelarCopia">Cancelar</button></div></div>`;
-    h += `<div class="scroll"><table class="tsec"><tr>${cl ? '<th></th>' : ''}<th>Apoyo</th><th>Salida</th><th>Sección</th></tr>` + filas.map((f, i) => `<tr data-i="${i}">${cl ? `<td><input type="checkbox" class="spegar"${f.cuadro === cl.f.cuadro && f.salida === cl.f.salida && f.apoyo === cl.f.apoyo ? ' disabled' : ''}></td>` : ''}<td><b>${esc(f.apoyo)}</b> <span class="info">${esc(f.r.node.name)}</span></td><td>${varios ? 'C' + f.cuadro + ' ' : ''}${C.salName(f.salida)}</td><td>${celdaSecciones(f)}</td></tr>`).join('') + '</table></div>';
+    // número y VK que tenía cada apoyo antes de renumerar / corregir (para ubicarse con la tabla de AppSheet y las fotos)
+    const inv = {}; const totR = mapaTotal(); Object.keys(totR).forEach(k => { inv[totR[k]] = k; });
+    const invVK = {}; Object.keys(estado.mapaVK || {}).forEach(k => { invVK[estado.mapaVK[k]] = k; });
+    const hayAntes = Object.keys(inv).length > 0 || Object.keys(invVK).length > 0;
+    const antesDe = n => {
+      const pre = inv[n.code] || n.code, vk = invVK[pre] || pre;
+      if (vk === n.code) return '<span class="info">—</span>';
+      const ap = /^\d+$/.test(pre) ? +pre.slice(-2) : null, sa = /^\d+$/.test(pre) ? +pre.slice(-4, -2) : null;
+      return `${inv[n.code] && ap != null ? `<b>${ap}</b>${sa !== n.salida ? ` <span class="info">(${C.salName(sa)})</span>` : ''}<br>` : ''}<span class="info">VK ${esc(vk)}</span>`;
+    };
+    h += `<div class="scroll"><table class="tsec"><tr>${cl ? '<th></th>' : ''}<th>Apoyo</th>${hayAntes ? '<th title="Número de apoyo y VK que tenía antes de renumerar o de corregir el VK">Antes</th>' : ''}<th>Salida</th><th>Sección</th></tr>` + filas.map((f, i) => `<tr data-i="${i}">${cl ? `<td><input type="checkbox" class="spegar"${f.cuadro === cl.f.cuadro && f.salida === cl.f.salida && f.apoyo === cl.f.apoyo ? ' disabled' : ''}></td>` : ''}<td><b>${esc(f.apoyo)}</b> <span class="info">${esc(f.r.node.name)}</span></td>${hayAntes ? `<td>${antesDe(f.r.node)}</td>` : ''}<td>${varios ? 'C' + f.cuadro + ' ' : ''}${C.salName(f.salida)}</td><td>${celdaSecciones(f)}</td></tr>`).join('') + '</table></div>';
     h += '<div class="info">Los cambios se escriben en la tabla de posiciones (columna SECCIÓN) y salen en el KMZ y en el ANEXO III. Con varias secciones en un apoyo la celda queda como «RZ95 / RZ50» (la de su salida primero).<br><b>+ salida</b>: otra salida va también por el tramo que llega a ese apoyo (circuito doble). Se dibuja su línea paralela en el KMZ, sus metros cuentan en el KMZ y en el ANEXO III, y aquí puedes ponerle su sección. Se anota en el recuadro «Recorrido de salidas…» de abajo.</div>';
     zona.innerHTML = h;
   }
