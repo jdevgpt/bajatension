@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.21.0';
+  const APP_VERSION = '1.22.0';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -356,7 +356,7 @@
     z.innerHTML = `<div class="fila" style="margin-bottom:6px"><label>Provincia de este lote <select id="loteProv">${PROVS.map(p => `<option${p === L.provincia ? ' selected' : ''}>${esc(p)}</option>`).join('')}</select></label><span class="info">Todos los centros del archivo son de esta provincia.</span></div><div class="info">${esc(L.archivo || '')}: ${L.centros.length} centro${L.centros.length === 1 ? '' : 's'}${estado.loteFotos.length ? ` · ${estado.loteFotos.length} fotos cargadas` : ' · sin fotos cargadas (sube los ZIP)'}${L.sinFoto ? ` · ${L.sinFoto} foto${L.sinFoto === 1 ? '' : 's'} sin centro` : ''}.</div>`
       + `<div class="fila" style="margin:6px 0"><b>${L.centros.filter(c => c.sel !== false).length} de ${L.centros.length} seleccionados</b> <button class="sec peq" id="loteTodos">Todos</button><button class="sec peq" id="loteNinguno">Ninguno</button><button class="sec peq" id="loteCerrados">Solo los cerrados</button></div>`
       + `<div class="scroll"><table><tr><th></th><th>CT</th>${hayInfo ? '<th>Municipio</th>' : ''}<th>Fecha</th><th>Técnico</th><th>Salidas</th><th>Apoyos</th><th>Defectos</th><th>Fotos</th><th>AppSheet</th><th>Estado</th><th></th></tr>`
-      + L.centros.map(c => `<tr${L.actual === c.ct ? ' style="background:var(--naranja-claro)"' : c.sel === false ? ' style="opacity:.55"' : ''}><td><input type="checkbox" data-sel="${esc(c.ct)}"${c.sel !== false ? ' checked' : ''}></td><td><b>${esc(c.ct)}</b></td>${hayInfo ? `<td>${esc(((L.info || {})[c.ct] || {}).municipio || '—')}</td>` : ''}<td>${esc(c.fecha || '')}</td><td>${esc(c.usuario || '')}</td><td>${c.nSal || ''}</td><td>${c.nPos}</td><td>${c.nDef}</td><td>${nF(c.ct)}</td><td>${c.abiertas ? `<span class="t-aviso">${c.abiertas} sin cerrar</span>` : 'Cerrado'}</td><td>${estadoCentro(c.ct)}</td><td>${L.actual === c.ct ? '<b>Abierto</b>' : `<button class="peq" data-abrir="${esc(c.ct)}">Abrir</button>`}</td></tr>`).join('')
+      + L.centros.map(c => `<tr${L.actual === c.ct ? ' class="sel-fila"' : c.sel === false ? ' style="opacity:.55"' : ''}><td><input type="checkbox" data-sel="${esc(c.ct)}"${c.sel !== false ? ' checked' : ''}></td><td><b>${esc(c.ct)}</b></td>${hayInfo ? `<td>${esc(((L.info || {})[c.ct] || {}).municipio || '—')}</td>` : ''}<td>${esc(c.fecha || '')}</td><td>${esc(c.usuario || '')}</td><td>${c.nSal || ''}</td><td>${c.nPos}</td><td>${c.nDef}</td><td>${nF(c.ct)}</td><td>${c.abiertas ? `<span class="t-aviso">${c.abiertas} sin cerrar</span>` : 'Cerrado'}</td><td>${estadoCentro(c.ct)}</td><td>${L.actual === c.ct ? '<b>Abierto</b>' : `<button class="peq" data-abrir="${esc(c.ct)}">Abrir</button>`}</td></tr>`).join('')
       + '</table></div>' + (L.soloDefectos && L.soloDefectos.length ? `<div class="t-aviso">Defectos de centros que no están en la hoja de posiciones: ${L.soloDefectos.map(esc).join(', ')}.</div>` : '');
   }
   $('loteLista').addEventListener('change', e => {
@@ -447,7 +447,7 @@
       }
     } finally { window.confirm = confirmOrig; b.disabled = false; b.textContent = 'Generar KMZ de los seleccionados sin pendientes'; }
     pintarLote();
-    $('loteRes').innerHTML = `<div class="ok-box">✔ KMZ generados: ${hechos.length ? hechos.join(', ') : 'ninguno'}.</div>` + (saltados.length ? `<div class="t-aviso"><b>Saltados (ábrelos y revísalos):</b></div>${listaAvisos(saltados, 't-aviso')}` : '');
+    $('loteRes').innerHTML = `<div class="ok-box">KMZ generados: ${hechos.length ? hechos.join(', ') : 'ninguno'}.</div>` + (saltados.length ? alerta('Saltados (ábrelos y revísalos)', saltados) : '');
   });
   setTimeout(pintarLote, 0); // cuando todo el script está cargado
 
@@ -622,7 +622,7 @@
       const r = await capturaAutomatica(kmz);
       estado.capAuto = r.blob;
       const url = URL.createObjectURL(r.blob);
-      $('capAuto').innerHTML = `<div class="res"><img src="${url}" alt="Captura automática" style="max-width:100%;border:1px solid var(--gris-3);border-radius:6px">`
+      $('capAuto').innerHTML = `<div class="res"><img src="${url}" alt="Captura automática" class="img-borde" style="max-width:100%">`
         + (r.malT ? `<div class="t-aviso">${r.okT ? 'No cargó parte de la vista de satélite' : 'No se pudo cargar la vista de satélite (¿sin conexión?): sale sobre fondo liso'}.</div>` : '')
         + `<div class="acciones"><button class="peq" id="btnUsarCapAuto">Usar esta captura</button><button class="sec peq" id="btnBajarCapAuto">Descargar</button></div></div>`;
     } catch (e) { $('capAuto').innerHTML = `<div class="err-box">${esc(e.message)}</div>`; }
@@ -683,12 +683,13 @@
       const col = n.esPT ? '#e00' : n.clase === 'POST' ? '#7fc8f8' : n.clase === 'GPAL' ? '#00f' : n.cgp ? '#1ea51e' : '#f7d117';
       const def = n.defectos.length ? `<circle cx="${px(n)}" cy="${py(n)}" r="9" fill="none" stroke="#e00" stroke-dasharray="2 2"/>` : '';
       g += `${def}<circle cx="${px(n)}" cy="${py(n)}" r="${n.esPT ? 7 : 5}" fill="${col}" stroke="#333"><title>${esc(n.name)}${n.defectos.length ? ' · ' + n.defectos.map(d => d.codigo).join(', ') : ''}</title></circle>`;
-      if (!n.esPT) g += `<text x="${+px(n) + 7}" y="${+py(n) - 6}" font-size="10" fill="#555">${n.apoyo}</text>`;
+      if (!n.esPT) g += `<text x="${+px(n) + 7}" y="${+py(n) - 6}" font-size="10" style="fill:var(--texto-2)">${n.apoyo}</text>`;
     });
     const hReal = Math.min(H, 2 * m0 + (maxy - miny) * s + 10);
     return `<svg class="prev" viewBox="0 0 ${W} ${hReal}" width="100%">${g}</svg><div class="info">Vista esquemática (no es un mapa). Círculo rojo discontinuo = apoyo con defecto. Pasa el ratón por encima para ver nombres y distancias.</div>`;
   }
 
+  function alerta(titulo, arr) { return `<div class="alerta"><div class="al-tit">${esc(titulo)}</div>${listaAvisos(arr, '')}</div>`; }
   const listaAvisos = (arr, cls) => arr.length ? `<ul class="av">${arr.map(a => `<li class="${cls}">${esc(a)}</li>`).join('')}</ul>` : '';
   const descargar = (blob, nombre) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); };
 
@@ -801,15 +802,15 @@
     const tramos = m.tramos.filter(t => t.dist != null).length;
     const d = C.distancias(m);
     const nZ = m.defectos.filter(x => x.codigo === 'ZOBX').length, nQ = m.defectos.filter(x => x.codigo === 'ZOBX_Q91X').length, nD = m.defectos.length - nZ - nQ;
-    let h = `<div class="res"><div class="ok-box">✔ <b>${esc(nombre)}</b> generado y descargado.</div>
+    let h = `<div class="res"><div class="ok-box"><b>${esc(nombre)}</b> generado y descargado.</div>
       <div class="chips"><span class="chip">PT/CT <b>${esc(m.pt ? m.pt.name : m.ct)}</b></span><span class="chip">Apoyos <b>${nApoyos}</b></span><span class="chip">Tramos <b>${tramos}</b></span><span class="chip">CGP/CPM <b>${nCgp}</b></span>
       <span class="chip">ZOBX <b>${nZ}</b></span>${nQ ? `<span class="chip">ZOBX_Q91X <b>${nQ}</b></span>` : ''}<span class="chip">Otros defectos <b>${nD}</b></span>
       <span class="chip">Fotos <b>${ph.asociadas}/${ph.total}</b></span><span class="chip">Red total <b>${C.fmtMiles(d.total)} m</b></span></div>`;
-    h += m.avisos.length ? `<b class="t-aviso">Avisos (${m.avisos.length})</b>${listaAvisos(m.avisos, 't-aviso')}` : '<div class="t-ok">Sin avisos.</div>';
+    h += m.avisos.length ? alerta(`Avisos (${m.avisos.length})`, m.avisos) : '<div class="t-ok">Sin avisos.</div>';
     if (m.notas.length) h += `<details><summary>Notas (${m.notas.length})</summary>${listaAvisos(m.notas, '')}</details>`;
     h += `<details><summary>Distancias por salida</summary><table><tr><th>Salida</th><th>Metros (suma de tramos)</th></tr>${Object.entries(d.porSalida).map(([s, v]) => `<tr><td>${s}</td><td>${C.fmtMiles(v)}</td></tr>`).join('')}<tr><th>Total red${(m.compartidos || []).length ? ' (los tramos compartidos cuentan una vez por cada línea)' : ''}</th><th>${C.fmtMiles(d.total)}</th></tr></table></details>`;
     if (m.defectos.length) h += `<details><summary>Defectos asignados (${m.defectos.length})</summary><div class="scroll"><table><tr><th>Código</th><th>Descripción</th><th>Apoyo</th><th>Cómo se asoció</th><th>Distancia</th><th>Fotos</th></tr>${m.defectos.map(x => `<tr><td>${esc(x.codigo)}</td><td>${esc(x.desc)}</td><td>${esc(x.node.esPT ? x.node.name : x.node.code)}</td><td>${esc(x.metodo)}</td><td class="${x.lejos ? 't-aviso' : ''}">${x.dist == null ? '' : C.fmtMiles(x.dist) + ' m'}</td><td>${x.fotos.length}</td></tr>`).join('')}</table></div></details>`;
-    if (ph.huerfanas.length) h += `<details open><summary class="t-aviso">Fotos sin asociar (${ph.huerfanas.length})</summary>${listaAvisos(ph.huerfanas.map(x => x.nombre + ' — ' + x.motivo), 't-aviso')}</details>`;
+    if (ph.huerfanas.length) h += alerta(`Fotos sin asociar (${ph.huerfanas.length})`, ph.huerfanas.map(x => x.nombre + ' — ' + x.motivo));
     h += vistaPrevia(m) + '</div>';
     $('res1').innerHTML = h;
   }
@@ -921,7 +922,7 @@
         const avisos = t.avisos.concat(mod.avisos, an.avisos, gx.avisos);
         const tot = an.totalDist + Math.round(t.compartidos);
         const dobles = Object.keys(t.circuitos).length, medido = C.medirKml(it.k.kml).total;
-        h += `<div class="ok-box">✔ <b>${esc(nombre)}</b>: ${an.filas.length} filas · total <b>${C.fmtMiles(tot)} m</b> (KMZ: ${C.fmtMiles(Math.round(medido))} m de líneas${an.cgpRecta >= 0.5 ? ` + ${C.fmtMiles(Math.round(an.cgpRecta))} m de apoyos a CGP/CPM sin línea dibujada` : ''})${dobles ? ` · ${dobles} tramo${dobles === 1 ? '' : 's'} con circuito doble o más, con sus metros multiplicados` : ''}</div>` +
+        h += `<div class="ok-box"><b>${esc(nombre)}</b>: ${an.filas.length} filas · total <b>${C.fmtMiles(tot)} m</b> (KMZ: ${C.fmtMiles(Math.round(medido))} m de líneas${an.cgpRecta >= 0.5 ? ` + ${C.fmtMiles(Math.round(an.cgpRecta))} m de apoyos a CGP/CPM sin línea dibujada` : ''})${dobles ? ` · ${dobles} tramo${dobles === 1 ? '' : 's'} con circuito doble o más, con sus metros multiplicados` : ''}</div>` +
           (avisos.length ? listaAvisos(avisos, 't-aviso') : '');
       } catch (er) { h += `<div class="err-box">${esc(it.nombre)}: ${esc(er.message)}</div>`; }
     }
@@ -974,12 +975,12 @@
       marcarPaso('excel', m.ct);
       estado.anexo3 = { blob, nombre, kmz, kzip: k.zip, ct: m.ct };
       const conDef = an.filas.filter(f => f.defec || f.q91x);
-      let h = `<div class="res"><div class="ok-box">✔ <b>${esc(nombre)}</b> generado desde <i>${esc(kmz.nombre)}</i>. Se descarga en la carpeta final (paso 3). <button class="sec peq" id="btnSoloAnexo3">Descargar solo el ANEXO III</button></div>
+      let h = `<div class="res"><div class="ok-box"><b>${esc(nombre)}</b> generado desde <i>${esc(kmz.nombre)}</i>. Se descarga en la carpeta final (paso 3). <button class="sec peq" id="btnSoloAnexo3">Descargar solo el ANEXO III</button></div>
         <div class="chips"><span class="chip">Filas <b>${an.filas.length}</b></span><span class="chip">Con defecto <b>${conDef.length}</b></span><span class="chip">Suma DIST. <b>${C.fmtMiles(an.totalDist)} m</b></span><span class="chip">Fotos en FOTO <b>${gx.nFotos}</b></span><span class="chip">Defectos leídos de <b>${an.fuenteDef}</b></span></div>`;
       const inf = an.informe;
       const [fy, fm, fd] = (inf.fecha || '--').split('-');
       estado.informe = inf; prepararPaso3();
-      h += an.avisos.length ? `<b class="t-aviso">Avisos (${an.avisos.length})</b>${listaAvisos(an.avisos, 't-aviso')}` : '<div class="t-ok">Topología del KMZ coincide con la tabla. Sin avisos.</div>';
+      h += an.avisos.length ? alerta(`Avisos (${an.avisos.length})`, an.avisos) : '<div class="t-ok">Topología del KMZ coincide con la tabla. Sin avisos.</div>';
       if (an.resumen.length) h += `<details open><summary>Supuestos aplicados</summary>${listaAvisos(an.resumen, '')}</details>`;
       h += `<details><summary>Ver filas del ANEXO III</summary><div class="scroll"><table><tr><th>Nº</th><th>TIPO</th><th>INICIO</th><th>FIN</th><th>SECCIÓN</th><th>DIST.</th><th>DEFEC.</th><th>Q91X</th><th>OBSERVACIONES</th><th>FOTO</th></tr>${an.filas.map(f => `<tr><td>${esc(f.apoyo)}</td><td>${esc(f.tipo)}</td><td>${esc(f.inicio)}</td><td>${esc(f.fin)}</td><td>${esc(f.seccion)}</td><td>${f.dist}</td><td>${esc(f.defec)}</td><td>${esc(f.q91x)}</td><td>${esc(f.obs)}</td><td>${f.fotoVm ? esc(f.fotoSrc.split('/').pop()) + '<br><span class="info">' + esc(f.fotoMotivo) + '</span>' : ''}</td></tr>`).join('')}</table></div></details></div>`;
       $('res2').innerHTML = h;
@@ -1006,20 +1007,20 @@
     let h = '';
     if (estado.revPendiente) {
       const nP = r.cambios.filter(c => c.tabla === 'POSICIONES').length, nD = r.cambios.length - nP;
-      h += `<div class="num-box"><b>⚠ Datos cruzados de AppSheet</b> en el centro ${esc(r.ct)}: ${r.cambios.length} celda${r.cambios.length === 1 ? '' : 's'} que corregir (${nP} en posiciones, ${nD} en defectos)${r.quitadas.length ? ` y ${r.quitadas.length} fila${r.quitadas.length === 1 ? '' : 's'} de otro centro` : ''}.
+      h += `<div class="num-box"><b>Datos cruzados de AppSheet</b> en el centro ${esc(r.ct)}: ${r.cambios.length} celda${r.cambios.length === 1 ? '' : 's'} que corregir (${nP} en posiciones, ${nD} en defectos)${r.quitadas.length ? ` y ${r.quitadas.length} fila${r.quitadas.length === 1 ? '' : 's'} de otro centro` : ''}.
         <div class="info">Todavía no se ha cambiado nada: revisa la lista, corrige cualquier valor propuesto que no sea correcto (se pueden editar) y pulsa «Aplicar correcciones». El VK y el nombre de las fotos mandan sobre la columna CT; el VK se rehace con CT + cuadro + salida + apoyo; los negativos pasan a positivos; las rutas de las fotos que no coinciden con el VK, los defectos y las fotos del ZIP pasan al VK de su fila.</div>
         ${tablaCambios(r, true)}
         <div class="acciones" style="margin-top:8px"><button class="peq" id="btnAplicarRev">Aplicar correcciones</button></div></div>`;
     } else if (ap) {
-      h += `<div class="num-box ok">✔ Correcciones de AppSheet aplicadas: ${ap.cambios.length} celda${ap.cambios.length === 1 ? '' : 's'}${ap.quitadas.length ? `, ${ap.quitadas.length} fila${ap.quitadas.length === 1 ? '' : 's'} de otro centro quitada${ap.quitadas.length === 1 ? '' : 's'}` : ''}${Object.keys(estado.mapaVK).length ? ` y ${Object.keys(estado.mapaVK).length} VK cambiado${Object.keys(estado.mapaVK).length === 1 ? '' : 's'} (las fotos del ZIP se renombran con el VK nuevo)` : ''}.
+      h += `<div class="num-box ok">Correcciones de AppSheet aplicadas: ${ap.cambios.length} celda${ap.cambios.length === 1 ? '' : 's'}${ap.quitadas.length ? `, ${ap.quitadas.length} fila${ap.quitadas.length === 1 ? '' : 's'} de otro centro quitada${ap.quitadas.length === 1 ? '' : 's'}` : ''}${Object.keys(estado.mapaVK).length ? ` y ${Object.keys(estado.mapaVK).length} VK cambiado${Object.keys(estado.mapaVK).length === 1 ? '' : 's'} (las fotos del ZIP se renombran con el VK nuevo)` : ''}.
         <div class="acciones" style="margin-top:6px"><button class="sec peq" id="btnListadoRev">Descargar listado de cambios</button><button class="sec peq" id="btnCopiarMain">Copiar posiciones corregidas</button>${$('txtDef').value.trim() ? '<button class="sec peq" id="btnCopiarDef">Copiar defectos corregidos</button>' : ''}<button class="sec peq" id="btnDeshacerRev">Deshacer</button></div>
         <details><summary>Ver los cambios</summary>${tablaCambios(ap)}</details></div>`;
     }
-    if (r && r.revisar.length) h += `<div style="margin-top:6px">${listaAvisos(r.revisar, 't-aviso')}</div>`;
+    if (r && r.revisar.length) h += alerta('Revisa a mano', r.revisar);
     zona.innerHTML = h;
   }
   function tablaCambios(r, editable) {
-    const filas = r.cambios.map((c, i) => `<tr${c.conflicto ? ' class="t-aviso" style="background:#fdecea"' : ''}><td>${c.tabla}</td><td>${letraCol(c.col)}${c.fila}</td><td>${esc(c.antes)}</td><td>${editable
+    const filas = r.cambios.map((c, i) => `<tr${c.conflicto ? ' class="conflicto"' : ''}><td>${c.tabla}</td><td>${letraCol(c.col)}${c.fila}</td><td>${esc(c.antes)}</td><td>${editable
         ? `<input class="rv-in campo" style="margin:0;padding:4px 6px;font-size:12px" data-i="${i}"${c.dep ? ` data-dep="${esc(c.dep)}"` : ''}${c.esVK ? ` data-vk="${esc(c.dep)}" data-prev="${esc(c.despues)}"` : ''} value="${esc(c.despues)}">`
         : esc(c.despues)}</td><td>${esc(c.motivo)}</td></tr>`).join('')
       + r.quitadas.map((q, i) => `<tr class="t-aviso"><td>${q.tabla || 'POSICIONES'}</td><td>fila ${q.fila}</td><td>${esc(q.vk)}</td><td>${editable ? `<label><input type="checkbox" class="rv-q" data-i="${i}" checked> quitar la fila</label>` : '(fila quitada)'}</td><td>${esc(q.motivo)}</td></tr>`).join('');
@@ -1185,11 +1186,11 @@
     }
     const mal = grupos.filter(g => g[1].length);
     const quit = (estado.obsQuitadas || []).length ? `<div class="info" style="margin-bottom:6px">Quitadas porque la observación habla de alumbrado, telecomunicaciones u otros cables: ${estado.obsQuitadas.map(esc).join(' · ')}.</div>` : '';
-    const anad = (estado.obsAnadidas || []).length ? `<div class="num-box ok" style="margin-bottom:6px">🔀 Salidas compartidas leídas de las observaciones y añadidas: ${estado.obsAnadidas.map(esc).join(' · ')}. Ponles su sección en «Secciones de los apoyos».</div>` : '';
+    const anad = (estado.obsAnadidas || []).length ? `<div class="caja-info" style="margin:0 0 10px">Salidas compartidas leídas de las observaciones y añadidas: ${estado.obsAnadidas.map(esc).join(' · ')}. Ponles su sección en «Secciones de los apoyos».</div>` : '';
     const fotosTxt = ph ? ` (${ph.asociadas} de ${ph.total} fotos asociadas)` : '';
     zona.innerHTML = quit + anad + (mal.length
-      ? `<div class="t-aviso"><b>Comprobación antes de generar el KMZ</b>${fotosTxt}:</div>` + mal.map(([t, l]) => `<details${l.length <= 8 ? ' open' : ''}><summary class="t-aviso">${t} (${l.length})</summary>${listaAvisos(l, 't-aviso')}</details>`).join('')
-      : `<div class="ok-box">✔ Comprobación: numeración, INICIO, FIN y SECCIÓN completos, sin observaciones de apoyos compartidos${ph ? `; las ${ph.total} fotos encajan y todos los apoyos, defectos y CGP/CPM tienen foto` : ''}.</div>` + (estado.fotos.length ? '' : '<div class="info">Carga los ZIP de fotos para comprobarlas también.</div>'));
+      ? `<div class="alerta"><div class="al-tit">Comprobación antes de generar el KMZ${fotosTxt}: ${mal.length} punto${mal.length === 1 ? '' : 's'} que revisar</div>` + mal.map(([t, l]) => `<details${l.length <= 8 ? ' open' : ''}><summary>${t} <span class="cuenta">${l.length}</span></summary>${listaAvisos(l, '')}</details>`).join('') + '</div>'
+      : `<div class="ok-box">Comprobación: numeración, INICIO, FIN y SECCIÓN completos, sin observaciones de apoyos compartidos${ph ? `; las ${ph.total} fotos encajan y todos los apoyos, defectos y CGP/CPM tienen foto` : ''}.</div>` + (estado.fotos.length ? '' : '<div class="info">Carga los ZIP de fotos para comprobarlas también.</div>'));
     return mal.length;
   }
   function comprobarLuego() { clearTimeout(estado.tComp2); estado.tComp2 = setTimeout(comprobar, 400); }
@@ -1297,7 +1298,7 @@
   $('btnWord').addEventListener('click', () => conBoton('btnWord', 'Generando…', async () => {
     const w = await generarWord(); if (!w) return;
     descargar(w.blob, w.nombre);
-    $('res3').innerHTML = `<div class="ok-box">✔ <b>${esc(w.nombre)}</b> descargado.</div>`;
+    $('res3').innerHTML = `<div class="ok-box"><b>${esc(w.nombre)}</b> descargado.</div>`;
   }));
   $('btnCarpetaFinal').addEventListener('click', () => conBoton('btnCarpetaFinal', 'Preparando la carpeta…', async () => {
     const a3 = estado.anexo3, ct = estado.informe.centro;
@@ -1322,7 +1323,7 @@
     }
     if (!nF) avisos.push('La carpeta FOTOS va vacía.');
     descargar(await z.generateAsync({ type: 'blob' }), `${ct}.zip`);
-    $('res3').innerHTML = `<div class="ok-box">✔ Carpeta <b>${esc(ct)}</b> descargada (${esc(ct)}.zip) con ${nF} fotos y ${esc(w.nombre)}.</div>${avisos.length ? listaAvisos(avisos, 't-aviso') : ''}`;
+    $('res3').innerHTML = `<div class="ok-box">Carpeta <b>${esc(ct)}</b> descargada (${esc(ct)}.zip) con ${nF} fotos y ${esc(w.nombre)}.</div>${avisos.length ? listaAvisos(avisos, 't-aviso') : ''}`;
   }));
 
   // ───────── secciones de los apoyos ─────────
@@ -1582,14 +1583,14 @@
     const mapa = mapaTotal(), nCamb = Object.keys(mapa).filter(k => mapa[k] !== k).length;
     let h = '';
     if (nCamb) {
-      h += `<div class="num-box ok" style="margin-bottom:8px">✔ Renumeración aplicada: ${nCamb} apoyo${nCamb === 1 ? '' : 's'} con número nuevo (tabla, defectos y fotos).
+      h += `<div class="num-box ok" style="margin-bottom:8px">Renumeración aplicada: ${nCamb} apoyo${nCamb === 1 ? '' : 's'} con número nuevo (tabla, defectos y fotos).
         <button class="sec peq" id="btnDeshacerNum">Deshacer</button> ${estado.fotos.length ? '<button class="sec peq" id="btnZipRen">Descargar fotos renombradas</button>' : ''}
         ${estado.avisoRegenerar ? '<br><b>Vuelve a generar el KMZ</b>: el que tenías es de antes del cambio.' : ''}</div>`;
     }
     if (!m) { zona.innerHTML = h; enganchar(); return; }
     const problemas = C.analizarNumeracion(m);
     const salidas = [...new Set(m.nodes.filter(n => !n.esPT).map(n => n.cuadro + '|' + n.salida))].map(k => k.split('|').map(Number));
-    if (!problemas.length) h += `<div class="num-box ok">✔ Numeración de apoyos sin huecos ni repetidos.</div>`;
+    if (!problemas.length) h += `<div class="num-box ok">Numeración de apoyos sin huecos ni repetidos.</div>`;
     else {
       h += '<div class="num-box"><b>Revisa la numeración de los apoyos</b>';
       problemas.forEach(g => {
@@ -1702,6 +1703,15 @@
 
   // ───────── PWA y aviso de versión nueva ─────────
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+  // ───────── modo claro / oscuro ─────────
+  function pintarTema() { const o = document.documentElement.dataset.tema === 'oscuro'; $('btnTema').textContent = o ? '☀ Claro' : '☾ Oscuro'; const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = o ? '#141c26' : '#1e3a5a'; }
+  $('btnTema').addEventListener('click', () => {
+    const t = document.documentElement.dataset.tema === 'oscuro' ? 'claro' : 'oscuro';
+    document.documentElement.dataset.tema = t; try { localStorage.setItem('bajatension.tema', t); } catch (e) {}
+    pintarTema();
+  });
+  pintarTema();
+
   async function comprobarVersion() {
     try {
       const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
