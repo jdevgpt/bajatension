@@ -124,7 +124,9 @@
       if (ic >= 0) {
         codigo = f[ic].toUpperCase();
         const d = f[ic + 1];
-        if (d && !parseCoords(d) && !/[\\/]|\.(jpe?g|png)$/i.test(d)) desc = d;
+        // una descripción puede llevar «/» (p. ej. «FALTA CABLE / TAPA ROTA»): solo se descarta si parece una ruta de imagen
+        const esRutaImg = /\.(jpe?g|png|gif|webp)$/i.test(d || '') || /(^|[\\/])[A-Za-z]+_Images[\\/]/i.test(d || '');
+        if (d && !parseCoords(d) && !esRutaImg) desc = d;
       } else {
         for (const x of f) { const inf = inferirCodigo(x); if (inf) { codigo = inf.codigo; desc = inf.resto; break; } }
       }
