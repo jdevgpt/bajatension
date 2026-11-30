@@ -1034,7 +1034,18 @@
     const ctFila = c => { const v = iv >= 0 ? ctDeVK(trim(c[iv] || '')) : ''; return v || trim(c[1]); };
     const centros = new Map();
     const de = ct => { if (!centros.has(ct)) centros.set(ct, { ct, main: [], def: [], nPos: 0, nDef: 0 }); return centros.get(ct); };
-    datos.forEach(c => { const x = de(ctFila(c)); x.main.push(c.join(sep(mainText))); x.nPos++; });
+    // columnas de la cabecera (si viene): FECHA, ESTADO, USUARIO
+    const cab0 = cab.find(c => c.some(x => /^ESTADO$/i.test(trim(x)))) || [];
+    const col = (re, def) => { const k = cab0.findIndex(x => re.test(trim(x))); return k >= 0 ? k : def; };
+    const iF = col(/^FECHA$/i, 0), iE = col(/^ESTADO$/i, 14), iU = col(/^USUARIO$/i, 16);
+    datos.forEach(c => {
+      const x = de(ctFila(c)); x.main.push(c.join(sep(mainText))); x.nPos++;
+      x.fechas = x.fechas || new Set(); x.usuarios = x.usuarios || new Set(); x.salidas = x.salidas || new Set(); x.abiertas = x.abiertas || 0;
+      if (trim(c[iF])) x.fechas.add(trim(c[iF]));
+      if (trim(c[iU])) x.usuarios.add(trim(c[iU]).split('@')[0]);
+      if (+trim(c[3]) > 0) x.salidas.add(+trim(c[3]));
+      const est = trim(c[iE]).toUpperCase(); if (est && est !== 'CERRADO') x.abiertas++;
+    });
     // defectos: CT del VK (columna POSICIÓN o nombre de la imagen) o, si no, la columna CT
     const ld = String(defText || '').replace(/\r\n?/g, '\n').split('\n').filter(l => l.trim());
     const sinCentro = [];
@@ -1047,7 +1058,8 @@
       if (!ct) { if (!/C[OÓ]DIGO|DESCRIPCI|POSICI/i.test(l)) sinCentro.push(l); return; }
       const x = de(ct); x.def.push(l); x.nDef++;
     });
-    const out = [...centros.values()].filter(x => x.nPos).map(x => ({ ct: x.ct, main: x.main.join('\n'), def: x.def.join('\n'), nPos: x.nPos, nDef: x.nDef }));
+    const out = [...centros.values()].filter(x => x.nPos).map(x => ({ ct: x.ct, main: x.main.join('\n'), def: x.def.join('\n'), nPos: x.nPos, nDef: x.nDef,
+      fecha: [...(x.fechas || [])].join(', '), usuario: [...(x.usuarios || [])].join(', '), nSal: (x.salidas || new Set()).size, abiertas: x.abiertas || 0 }));
     out.sort((a, b) => (+a.ct) - (+b.ct));
     const soloDef = [...centros.values()].filter(x => !x.nPos && x.nDef).map(x => x.ct);
     return { centros: out, soloDefectos: soloDef, sinCentro, cabecera: cab.length };

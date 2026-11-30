@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.18.1';
+  const APP_VERSION = '1.19.0';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -354,12 +354,20 @@
     const nF = ct => estado.loteFotos.filter(x => x.ct === ct).length;
     const hayInfo = Object.keys(L.info || {}).length > 0;
     z.innerHTML = `<div class="fila" style="margin-bottom:6px"><label>Provincia de este lote <select id="loteProv">${PROVS.map(p => `<option${p === L.provincia ? ' selected' : ''}>${esc(p)}</option>`).join('')}</select></label><span class="info">Todos los centros del archivo son de esta provincia.</span></div><div class="info">${esc(L.archivo || '')}: ${L.centros.length} centro${L.centros.length === 1 ? '' : 's'}${estado.loteFotos.length ? ` · ${estado.loteFotos.length} fotos cargadas` : ' · sin fotos cargadas (sube los ZIP)'}${L.sinFoto ? ` · ${L.sinFoto} foto${L.sinFoto === 1 ? '' : 's'} sin centro` : ''}.</div>`
-      + `<div class="scroll"><table><tr><th>CT</th>${hayInfo ? '<th>Municipio</th>' : ''}<th>Apoyos</th><th>Defectos</th><th>Fotos</th><th>Estado</th><th></th></tr>`
-      + L.centros.map(c => `<tr${L.actual === c.ct ? ' style="background:var(--naranja-claro)"' : ''}><td><b>${esc(c.ct)}</b></td>${hayInfo ? `<td>${esc(((L.info || {})[c.ct] || {}).municipio || '—')}</td>` : ''}<td>${c.nPos}</td><td>${c.nDef}</td><td>${nF(c.ct)}</td><td>${estadoCentro(c.ct)}</td><td>${L.actual === c.ct ? '<b>Abierto</b>' : `<button class="peq" data-abrir="${esc(c.ct)}">Abrir</button>`}</td></tr>`).join('')
+      + `<div class="fila" style="margin:6px 0"><b>${L.centros.filter(c => c.sel !== false).length} de ${L.centros.length} seleccionados</b> <button class="sec peq" id="loteTodos">Todos</button><button class="sec peq" id="loteNinguno">Ninguno</button><button class="sec peq" id="loteCerrados">Solo los cerrados</button></div>`
+      + `<div class="scroll"><table><tr><th></th><th>CT</th>${hayInfo ? '<th>Municipio</th>' : ''}<th>Fecha</th><th>Técnico</th><th>Salidas</th><th>Apoyos</th><th>Defectos</th><th>Fotos</th><th>AppSheet</th><th>Estado</th><th></th></tr>`
+      + L.centros.map(c => `<tr${L.actual === c.ct ? ' style="background:var(--naranja-claro)"' : c.sel === false ? ' style="opacity:.55"' : ''}><td><input type="checkbox" data-sel="${esc(c.ct)}"${c.sel !== false ? ' checked' : ''}></td><td><b>${esc(c.ct)}</b></td>${hayInfo ? `<td>${esc(((L.info || {})[c.ct] || {}).municipio || '—')}</td>` : ''}<td>${esc(c.fecha || '')}</td><td>${esc(c.usuario || '')}</td><td>${c.nSal || ''}</td><td>${c.nPos}</td><td>${c.nDef}</td><td>${nF(c.ct)}</td><td>${c.abiertas ? `<span class="t-aviso">${c.abiertas} sin cerrar</span>` : 'Cerrado'}</td><td>${estadoCentro(c.ct)}</td><td>${L.actual === c.ct ? '<b>Abierto</b>' : `<button class="peq" data-abrir="${esc(c.ct)}">Abrir</button>`}</td></tr>`).join('')
       + '</table></div>' + (L.soloDefectos && L.soloDefectos.length ? `<div class="t-aviso">Defectos de centros que no están en la hoja de posiciones: ${L.soloDefectos.map(esc).join(', ')}.</div>` : '');
   }
-  $('loteLista').addEventListener('change', e => { if (e.target.id === 'loteProv' && estado.lote) { estado.lote.provincia = e.target.value; guardarLote(); if (estado.informe) prepararPaso3(); } });
-  $('loteLista').addEventListener('click', e => { const b = e.target.closest('[data-abrir]'); if (b) abrirCentro(b.dataset.abrir); });
+  $('loteLista').addEventListener('change', e => {
+    const cb = e.target.closest('[data-sel]'); if (cb && estado.lote) { const c = estado.lote.centros.find(x => x.ct === cb.dataset.sel); if (c) { c.sel = cb.checked; guardarLote(); pintarLote(); } return; } if (e.target.id === 'loteProv' && estado.lote) { estado.lote.provincia = e.target.value; guardarLote(); if (estado.informe) prepararPaso3(); } });
+  $('loteLista').addEventListener('click', e => {
+    const L = estado.lote; if (!L) return;
+    if (e.target.id === 'loteTodos' || e.target.id === 'loteNinguno' || e.target.id === 'loteCerrados') {
+      L.centros.forEach(c => { c.sel = e.target.id === 'loteTodos' ? true : e.target.id === 'loteNinguno' ? false : !c.abiertas; }); guardarLote(); pintarLote(); return;
+    }
+    const b = e.target.closest('[data-abrir]'); if (b) abrirCentro(b.dataset.abrir);
+  });
   zonaDrop($('dropLote'), $('fLote'), async files => {
     const xl = files.find(f => /\.xlsx$/i.test(f.name)); const zips = files.filter(f => /\.zip$/i.test(f.name));
     if (xl) {
@@ -381,6 +389,7 @@
           if (iC >= 0) fl.forEach(f => { const k = String(f[iC] || '').trim(); if (/^\d+$/.test(k) && r.centros.some(c => c.ct === k)) info[k] = { municipio: iM >= 0 ? String(f[iM] || '').trim() : '', direccion: iD >= 0 ? String(f[iD] || '').trim() : '' }; });
         }
         const prov = estado.lote && estado.lote.provincia ? estado.lote.provincia : provinciaCentroBase(r.centros[0].ct).nombre;
+        r.centros.forEach(c => { c.sel = !c.abiertas; });
         estado.lote = { archivo: xl.name, centros: r.centros, soloDefectos: r.soloDefectos, actual: null, info, provincia: prov };
         guardarLote();
       } catch (er) { alert('No se pudo leer ' + xl.name + ': ' + er.message); return; }
@@ -417,14 +426,17 @@
   // KMZ de todos los centros que no tengan nada pendiente (sin correcciones ni avisos en la comprobación)
   $('btnKmzLote').addEventListener('click', async () => {
     const L = estado.lote; if (!L) return;
-    if (!confirm(`Se abrirá cada centro y se generará su KMZ si no tiene nada que revisar (correcciones de AppSheet, numeración, INICIO/FIN, secciones, fotos).\nLos que tengan algo pendiente se saltan y te los indico.\n\n¿Seguir con ${L.centros.length} centros?`)) return;
+    const sel = L.centros.filter(c => c.sel !== false);
+    if (!sel.length) return alert('Marca los centros que quieres sacar.');
+    if (!confirm(`Se abrirá cada centro seleccionado y se generará su KMZ si no tiene nada que revisar (correcciones de AppSheet, numeración, INICIO/FIN, secciones, fotos).\nLos que tengan algo pendiente se saltan y te los indico.\n\n¿Seguir con ${sel.length} centro${sel.length === 1 ? '' : 's'}?`)) return;
     const b = $('btnKmzLote'); b.disabled = true;
     const hechos = [], saltados = [];
     const confirmOrig = window.confirm;
     try {
-      for (const c of L.centros) {
+      for (const c of sel) {
         b.textContent = `Centro ${c.ct}…`;
         await abrirCentro(c.ct);
+        if (!estado.fotos.length) { saltados.push(`${c.ct}: no tiene fotos cargadas (sube sus ZIP)`); continue; }
         if (estado.revPendiente) { saltados.push(`${c.ct}: correcciones de AppSheet sin aplicar`); continue; }
         const n = comprobar();
         if (n) { saltados.push(`${c.ct}: ${n} grupo${n === 1 ? '' : 's'} de avisos en la comprobación`); continue; }
@@ -433,7 +445,7 @@
         if (estado.kmzGenerado) hechos.push(c.ct); else saltados.push(`${c.ct}: no se pudo generar (mira el resultado del paso 1)`);
         await new Promise(r => setTimeout(r, 600));
       }
-    } finally { window.confirm = confirmOrig; b.disabled = false; b.textContent = 'Generar KMZ de los centros sin pendientes'; }
+    } finally { window.confirm = confirmOrig; b.disabled = false; b.textContent = 'Generar KMZ de los seleccionados sin pendientes'; }
     pintarLote();
     $('loteRes').innerHTML = `<div class="ok-box">✔ KMZ generados: ${hechos.length ? hechos.join(', ') : 'ninguno'}.</div>` + (saltados.length ? `<div class="t-aviso"><b>Saltados (ábrelos y revísalos):</b></div>${listaAvisos(saltados, 't-aviso')}` : '');
   });
