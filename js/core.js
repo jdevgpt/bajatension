@@ -853,6 +853,16 @@
 
 
 
+
+  // Salidas que nombran las observaciones de un apoyo: «salida 2», «salidas 2 y 3», «S01», «S2», «SAL01», «sal02»…
+  function salidasEnTexto(t) {
+    const out = new Set(), s = deaccent(String(t || '')).toUpperCase();
+    for (const m of s.matchAll(/\bSAL(?:IDA)?S?\s*[.:Nº°]*\s*((?:0*\d{1,2}\s*(?:,|Y|E|-|\/|\+|\s)\s*)*0*\d{1,2})(?!\d)/g)) m[1].split(/[^\d]+/).filter(Boolean).forEach(n => out.add(+n));
+    for (const m of s.matchAll(/\bS\s?0*(\d{1,2})(?![\d.])/g)) out.add(+m[1]);
+    out.delete(0);
+    return [...out];
+  }
+
   // ───────── Revisión de las tablas de AppSheet (datos cruzados entre CT, VK y fotos) ─────────
   // Reglas acordadas con el usuario:
   //  · El VK (CT + cuadro + salida + apoyo, 2 cifras cada uno) y el nombre de las fotos mandan sobre la columna CT.
@@ -1481,7 +1491,7 @@
     return { avisos, nFotos: imgs.length };
   }
 
-  const api = { revisarAppsheet, corregirNombreFoto, renombrarFotosCampo, medirKml, tablaDesdeKmz, numeracionSeguida, SECCIONES, filasSecciones, editarTabla, normSeccion, analizarNumeracion, propuestaCompactar, propuestaCambio, renumerar, haversine, parseCoords, splitTable, parseMain, parseDefects, buildModel, asociarFotos, buildKml, leyendaFilas, distancias,
+  const api = { salidasEnTexto, revisarAppsheet, corregirNombreFoto, renombrarFotosCampo, medirKml, tablaDesdeKmz, numeracionSeguida, SECCIONES, filasSecciones, editarTabla, normSeccion, analizarNumeracion, propuestaCompactar, propuestaCambio, renumerar, haversine, parseCoords, splitTable, parseMain, parseDefects, buildModel, asociarFotos, buildKml, leyendaFilas, distancias,
     parseKml, buildAnexo, anexoSheetXml, anexoWorkbookXml, anexoRichData, anexoContentTypes, anexoWorkbookRels, GRAVEDAD_DEFECTO, generarAnexoXlsx, normTipo, claseTipo, tieneCGP, salHex, salName, fmtMiles, pad2, upperEs, excelSerialToDate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);

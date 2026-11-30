@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.16.4';
+  const APP_VERSION = '1.17.0';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -20,7 +20,7 @@
   $('txtComp').addEventListener('input', () => { lsSet(LS.comp, $('txtComp').value); clearTimeout(estado.tComp); estado.tComp = setTimeout(() => pintarSecciones(), 600); });
   const infoTabla = (ta, info) => { const n = C.splitTable(ta.value).length; $(info).textContent = n ? n + ' filas' : ''; };
   [['txtMain', 'infoMain', LS.main], ['txtDef', 'infoDef', LS.def]].forEach(([ta, info, k]) => {
-    $(ta).addEventListener('input', () => { lsSet(k, $(ta).value); comprobarLuego(); clearTimeout(estado.tRen); estado.tRen = setTimeout(() => { if (estado.fotos.length && ctTabla() !== estado.ctFotos) { renombrarCampo(); pintarFotos(); } }, 700); infoTabla($(ta), info); actualizarBtnExcel(); clearTimeout(estado.tNum); estado.tNum = setTimeout(() => { revisarTablas(); pintarNumeracion(); pintarSecciones(); avisarTabla(); marcarFotosSiToca(); }, 500); });
+    $(ta).addEventListener('input', () => { lsSet(k, $(ta).value); comprobarLuego(); clearTimeout(estado.tRen); estado.tRen = setTimeout(() => { if (estado.fotos.length && ctTabla() !== estado.ctFotos) { renombrarCampo(); pintarFotos(); } }, 700); infoTabla($(ta), info); actualizarBtnExcel(); clearTimeout(estado.tNum); estado.tNum = setTimeout(() => { revisarTablas(); salidasDeObservaciones(); pintarNumeracion(); pintarSecciones(); avisarTabla(); marcarFotosSiToca(); }, 500); });
     infoTabla($(ta), info);
   });
   $('chkSuf1').addEventListener('change', () => lsSet(LS.suf, $('chkSuf1').checked ? '1' : ''));
@@ -268,10 +268,10 @@
     estado.miniaturas = new Map(); estado.fotoElegida = {}; estado.avisoRegenerar = false; estado.fotosMarcadas = false; estado.tablaAvisada = null;
     (estado.fotos || []).concat(estado.descartadas || []).forEach(f => { if (f.mini) f.mini.then(u => URL.revokeObjectURL(u)).catch(() => {}); });
     estado.captura = null; estado.anexo3 = null; estado.p3Defs = []; estado.gruposRep = null; estado.revDeshacer = null; estado.carpetaHecha = false; estado.ctFotos = '';
-    estado.fotos = []; estado.descartadas = []; estado.mapaVK = {}; estado.mapaFotos = {}; estado.revAplicada = null; estado.revPendiente = null; estado.kmzGenerado = null; estado.kmzModificado = null; estado.kmzLeido = null; estado.modelo = null; estado.informe = null;
+    estado.fotos = []; estado.descartadas = []; estado.mapaVK = {}; estado.mapaFotos = {}; estado.revAplicada = null; estado.revPendiente = null; estado.obsAnadidas = []; estado.obsSinTramo = []; estado.kmzGenerado = null; estado.kmzModificado = null; estado.kmzLeido = null; estado.modelo = null; estado.informe = null;
     clearTimeout(estado.tGrav);
     // memoria del navegador (el orden de gravedad es un ajuste y se conserva)
-    [LS.main, LS.def, LS.suf, LS.comp, LS.orig, LS.mapa, LS.vk, LS.vkf, LS.rev, 'jdev_kmz_informe'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+    [LS.main, LS.def, LS.suf, LS.comp, LS.orig, LS.mapa, LS.vk, LS.vkf, LS.rev, 'bajatension.compAuto', 'jdev_kmz_informe'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
     pintarFotos(); actualizarBtnExcel(); pintarNumeracion(); $('detSecc').open = false; $('secciones').innerHTML = '';
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
@@ -679,6 +679,13 @@
       if (c.esVK && c.antes && c.despues && c.antes !== c.despues) nuevoVK[c.antes] = c.despues;
       if (c.ruta && base(c.antes) && base(c.despues) && base(c.antes) !== base(c.despues)) nuevasF[base(c.antes).toLowerCase()] = base(c.despues);
     });
+    const inv = {}; const tot = mapaTotal(); Object.keys(tot).forEach(k => { inv[tot[k]] = k; });
+    if (Object.keys(inv).length) {
+      const reInv = new RegExp('(?<!\\d)(' + Object.keys(inv).sort((a, b) => b.length - a.length).join('|') + ')(?!\\d)', 'g');
+      const deshacerNum = t => String(t).replace(reInv, m => inv[m]);
+      Object.keys(nuevoVK).forEach(k => { nuevoVK[k] = deshacerNum(nuevoVK[k]); });
+      Object.keys(nuevasF).forEach(k => { nuevasF[k] = deshacerNum(nuevasF[k]); });
+    }
     const mapa = Object.assign({}, estado.mapaVK);
     Object.keys(mapa).forEach(k => { if (nuevoVK[mapa[k]]) mapa[k] = nuevoVK[mapa[k]]; });
     Object.keys(nuevoVK).forEach(k => { if (!(k in mapa)) mapa[k] = nuevoVK[k]; });
@@ -725,6 +732,42 @@
     }
   });
 
+
+  // ───────── Salidas compartidas leídas de las observaciones («salida 2», «S02», «SAL03»…) ─────────
+  // Se añaden solas al recuadro de recorridos (y salen en «Secciones de los apoyos» para poner su sección).
+  // Cada una se añade una sola vez: si luego la quitas a mano, no vuelve.
+  const LS_AUTO = 'bajatension.compAuto';
+  function salidasDeObservaciones() {
+    estado.obsSinTramo = []; estado.obsAnadidas = estado.obsAnadidas || [];
+    if (estado.revPendiente) return; // primero las correcciones de AppSheet
+    let m; try { m = modeloDesdeTablas(); } catch (e) { return; }
+    const hechas = new Set(lsJson(LS_AUTO, []));
+    const ls = $('txtComp').value.split(/\r?\n/).filter(x => x.trim());
+    const norm = l => l.toUpperCase().replace(/SALIDA/g, 'SAL').replace(/SAL\s*0*(\d+)/g, 'SAL$1').replace(/\s+/g, ' ').replace(/\s*-\s*/g, '-').trim();
+    const nuevas = [];
+    m.nodes.filter(n => !n.esPT).forEach(n => {
+      const sals = C.salidasEnTexto(n.row.obs).filter(d => d !== n.salida);
+      if (!sals.length) return;
+      const t = m.tramos.find(x => x.b === n && x.dist != null);
+      if (!t) { estado.obsSinTramo.push(`apoyo ${n.apoyo} (${C.salName(n.salida)}): «${n.row.obs}»`); return; }
+      sals.forEach(d => {
+        const clave = `${m.ct}|${n.cuadro}|${n.salida}|${n.apoyo}|${d}`;
+        if (hechas.has(clave)) return;
+        hechas.add(clave);
+        if ((m.compartidos || []).some(c => c.tramo === t && c.salida === d)) return; // ya estaba
+        const l = `${C.salName(n.salida)} ${t.a.esPT ? 0 : t.a.apoyo}-${n.apoyo} ${C.salName(d)}`;
+        if (!ls.some(x => norm(x) === norm(l))) { ls.push(l); nuevas.push(`apoyo ${n.apoyo} (${C.salName(n.salida)}) + ${C.salName(d)}`); }
+      });
+    });
+    lsSet(LS_AUTO, JSON.stringify([...hechas]));
+    if (nuevas.length) {
+      $('txtComp').value = ls.join('\n'); lsSet(LS.comp, $('txtComp').value);
+      estado.obsAnadidas = estado.obsAnadidas.concat(nuevas);
+      pintarSecciones();
+      const det = $('detSecc'); if (det && !det.open) det.open = true;
+    }
+  }
+
   // ───────── Comprobación previa: qué falta o no encaja antes de generar ─────────
   function comprobar() {
     const zona = $('comprobacion'); if (!zona) return;
@@ -738,14 +781,13 @@
     const sinIni = filas.filter(r => vacio(r.inicio)).map(nomF);
     const sinFin = filas.filter(r => vacio(r.fin)).map(nomF);
     const sinSec = filas.filter(r => vacio(r.seccion)).map(nomF);
-    const RE_COMP = /compart|com[uú]n|doble\s*circ|circuito\s*doble|triple|(\d+|dos|tres|cuatro)\s*circuitos|\bsal(ida)?s?\s*\.?\s*\d|\bS\s?0?\d\b|otra\s+salida|varias\s+salidas|misma\s+l[ií]nea/i;
-    const obsComp = filas.filter(r => RE_COMP.test(r.obs || '')).map(r => `${nomF(r)}: «${r.obs}»`);
+    const obsComp = (estado.obsSinTramo || []).slice();
     const grupos = [
       ['Faltan números de apoyo (arriba puedes renumerar)', nNum ? [`Hay ${nNum} problema${nNum === 1 ? '' : 's'} de numeración: revísalo en el recuadro de numeración de arriba.`] : []],
       ['Falta INICIO', sinIni],
       ['Falta FIN', sinFin],
       ['Falta SECCIÓN (puedes ponerla en «Secciones de los apoyos»)', sinSec],
-      ['Observaciones que hablan de apoyos compartidos con otras salidas: indícalo en «Recorrido de salidas que pasan por apoyos de otra»', obsComp]
+      ['Observaciones que nombran otra salida pero el apoyo no tiene tramo que llegue a él (revisa INICIO/FIN)', obsComp]
     ];
     // ── fotos ──
     let ph = null;
@@ -759,10 +801,11 @@
         ['Apoyos con CGP/CPM sin foto de la CGP/CPM', m.nodes.filter(n => n.cgp && !(n.fotosCGP || []).length).map(nom)]);
     }
     const mal = grupos.filter(g => g[1].length);
+    const anad = (estado.obsAnadidas || []).length ? `<div class="num-box ok" style="margin-bottom:6px">🔀 Salidas compartidas leídas de las observaciones y añadidas: ${estado.obsAnadidas.map(esc).join(' · ')}. Ponles su sección en «Secciones de los apoyos».</div>` : '';
     const fotosTxt = ph ? ` (${ph.asociadas} de ${ph.total} fotos asociadas)` : '';
-    zona.innerHTML = mal.length
+    zona.innerHTML = anad + (mal.length
       ? `<div class="t-aviso"><b>Comprobación antes de generar el KMZ</b>${fotosTxt}:</div>` + mal.map(([t, l]) => `<details${l.length <= 8 ? ' open' : ''}><summary class="t-aviso">${t} (${l.length})</summary>${listaAvisos(l, 't-aviso')}</details>`).join('')
-      : `<div class="ok-box">✔ Comprobación: numeración, INICIO, FIN y SECCIÓN completos, sin observaciones de apoyos compartidos${ph ? `; las ${ph.total} fotos encajan y todos los apoyos, defectos y CGP/CPM tienen foto` : ''}.</div>` + (estado.fotos.length ? '' : '<div class="info">Carga los ZIP de fotos para comprobarlas también.</div>');
+      : `<div class="ok-box">✔ Comprobación: numeración, INICIO, FIN y SECCIÓN completos, sin observaciones de apoyos compartidos${ph ? `; las ${ph.total} fotos encajan y todos los apoyos, defectos y CGP/CPM tienen foto` : ''}.</div>` + (estado.fotos.length ? '' : '<div class="info">Carga los ZIP de fotos para comprobarlas también.</div>'));
     return mal.length;
   }
   function comprobarLuego() { clearTimeout(estado.tComp2); estado.tComp2 = setTimeout(comprobar, 400); }
@@ -1117,6 +1160,7 @@
   }
   const trimTxt = v => String(v == null ? '' : v).trim();
   function pintarNumeracion() {
+    if (estado.revPendiente) { const z = $('numeracion'); if (z) z.innerHTML = '<div class="info">🔢 Numeración: primero revisa y aplica las correcciones de AppSheet de arriba; después podrás renumerar.</div>'; return; }
     const zona = $('numeracion');
     let m = null;
     try { if ($('txtMain').value.trim()) m = modeloDesdeTablas(); } catch (e) { m = null; }
@@ -1136,7 +1180,7 @@
       problemas.forEach(g => {
         const nom = g.seguida ? `Cuadro ${g.cuadro} (numeración seguida entre salidas)` : (salidas.some(x => x[0] !== g.cuadro) ? `Cuadro ${g.cuadro} · ` : '') + C.salName(g.salida);
         const txt = [];
-        if (g.faltan.length) txt.push(`falta${g.faltan.length > 1 ? 'n' : ''} el${g.faltan.length > 1 ? ' los' : ''} ${g.faltan.join(', ')} (${g.total} apoyos numerados hasta el ${g.max})`);
+        if (g.faltan.length) txt.push(`${g.faltan.length > 1 ? 'faltan los' : 'falta el'} ${g.faltan.join(', ')} (${g.total} apoyos numerados hasta el ${g.max})`);
         if (g.repetidos.length) txt.push(`número${g.repetidos.length > 1 ? 's' : ''} repetido${g.repetidos.length > 1 ? 's' : ''}: ${g.repetidos.join(', ')} (corrígelo en la tabla)`);
         const prop = g.faltan.length && !g.repetidos.length ? C.propuestaCompactar(m, g.cuadro, g.salida) : [];
         h += `<div class="num-g">• <b>${nom}</b>: ${txt.join('; ')}.` + (prop.length ? ` <button class="peq" data-compactar="${g.cuadro}|${g.salida == null ? '' : g.salida}">Quitar huecos (${prop[0].node.apoyo}–${prop[prop.length - 1].node.apoyo} → ${prop[0].nuevo}–${prop[prop.length - 1].nuevo})</button>` : '') + '</div>';
@@ -1207,7 +1251,7 @@
     $('txtMain').value = r.mainText; $('txtDef').value = r.defText; lsSet(LS.main, r.mainText); lsSet(LS.def, r.defText);
     infoTabla($('txtMain'), 'infoMain'); infoTabla($('txtDef'), 'infoDef');
     estado.fotos.forEach(f => { f.nombre = renombrar(f.orig); });
-    estado.fotoElegida = {}; pintarSecciones();
+    estado.fotoElegida = {}; pintarSecciones(); if (estado.fotos.length) pintarFotos();
     if (estado.kmzGenerado) { estado.avisoRegenerar = true; if (estado.kmzModificado === estado.kmzGenerado) estado.kmzModificado = null; estado.kmzGenerado = null; $('btnUsarGenerado').hidden = true; $('res1').innerHTML = ''; actualizarBtnExcel(); }
     pintarNumeracion();
   }
@@ -1226,7 +1270,7 @@
     let ct = ''; try { ct = modeloDesdeTablas().ct; } catch (e) {}
     descargar(await z.generateAsync({ type: 'blob' }), `Fotos renombradas${ct ? ' - ' + ct : ''}.zip`);
   }
-  revisarTablas(); pintarNumeracion(); estado.mapaListo = true; actualizarBtnExcel(); comprobarLuego();
+  revisarTablas(); salidasDeObservaciones(); pintarNumeracion(); estado.mapaListo = true; actualizarBtnExcel(); comprobarLuego();
 
   // ───────── PWA y aviso de versión nueva ─────────
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
