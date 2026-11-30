@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.18.0';
+  const APP_VERSION = '1.18.1';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -75,7 +75,9 @@
           if (t === 's' && v) val = ss[+v.textContent] || '';
           else if (t === 'inlineStr') val = [...c.getElementsByTagName('t')].map(x => x.textContent).join('');
           else if (v) { val = v.textContent; const sI = c.getAttribute('s'); if (sI != null && fechaEstilo.has(+sI) && /^\d+(\.\d+)?$/.test(val) && +val > 20000 && +val < 80000) val = aFecha(+val); }
-          f[colN(c.getAttribute('r'))] = String(val).replace(/[\t\n\r]+/g, ' ');
+          val = String(val).replace(/[\t\n\r]+/g, ' ');
+          if (/^-?\d+\.0+$/.test(val.trim())) val = val.trim().replace(/\.0+$/, ''); // AppSheet guarda 1 como «1.0»
+          f[colN(c.getAttribute('r'))] = val;
         });
         filas.push(Array.from(f, x => x == null ? '' : x).join('\t'));
       });
@@ -350,11 +352,13 @@
     $('btnQuitarLote').hidden = !L; $('btnKmzLote').hidden = !L;
     if (!L) { z.innerHTML = ''; return; }
     const nF = ct => estado.loteFotos.filter(x => x.ct === ct).length;
-    z.innerHTML = `<div class="info">${esc(L.archivo || '')}: ${L.centros.length} centro${L.centros.length === 1 ? '' : 's'}${estado.loteFotos.length ? ` · ${estado.loteFotos.length} fotos cargadas` : ' · sin fotos cargadas (sube los ZIP)'}${L.sinFoto ? ` · ${L.sinFoto} foto${L.sinFoto === 1 ? '' : 's'} sin centro` : ''}.</div>`
-      + `<div class="scroll"><table><tr><th>CT</th><th>Provincia</th><th>Apoyos</th><th>Defectos</th><th>Fotos</th><th>Estado</th><th></th></tr>`
-      + L.centros.map(c => `<tr${L.actual === c.ct ? ' style="background:var(--naranja-claro)"' : ''}><td><b>${esc(c.ct)}</b></td><td>${esc(provinciaCentro(c.ct).nombre)}</td><td>${c.nPos}</td><td>${c.nDef}</td><td>${nF(c.ct)}</td><td>${estadoCentro(c.ct)}</td><td>${L.actual === c.ct ? '<b>Abierto</b>' : `<button class="peq" data-abrir="${esc(c.ct)}">Abrir</button>`}</td></tr>`).join('')
+    const hayInfo = Object.keys(L.info || {}).length > 0;
+    z.innerHTML = `<div class="fila" style="margin-bottom:6px"><label>Provincia de este lote <select id="loteProv">${PROVS.map(p => `<option${p === L.provincia ? ' selected' : ''}>${esc(p)}</option>`).join('')}</select></label><span class="info">Todos los centros del archivo son de esta provincia.</span></div><div class="info">${esc(L.archivo || '')}: ${L.centros.length} centro${L.centros.length === 1 ? '' : 's'}${estado.loteFotos.length ? ` · ${estado.loteFotos.length} fotos cargadas` : ' · sin fotos cargadas (sube los ZIP)'}${L.sinFoto ? ` · ${L.sinFoto} foto${L.sinFoto === 1 ? '' : 's'} sin centro` : ''}.</div>`
+      + `<div class="scroll"><table><tr><th>CT</th>${hayInfo ? '<th>Municipio</th>' : ''}<th>Apoyos</th><th>Defectos</th><th>Fotos</th><th>Estado</th><th></th></tr>`
+      + L.centros.map(c => `<tr${L.actual === c.ct ? ' style="background:var(--naranja-claro)"' : ''}><td><b>${esc(c.ct)}</b></td>${hayInfo ? `<td>${esc(((L.info || {})[c.ct] || {}).municipio || '—')}</td>` : ''}<td>${c.nPos}</td><td>${c.nDef}</td><td>${nF(c.ct)}</td><td>${estadoCentro(c.ct)}</td><td>${L.actual === c.ct ? '<b>Abierto</b>' : `<button class="peq" data-abrir="${esc(c.ct)}">Abrir</button>`}</td></tr>`).join('')
       + '</table></div>' + (L.soloDefectos && L.soloDefectos.length ? `<div class="t-aviso">Defectos de centros que no están en la hoja de posiciones: ${L.soloDefectos.map(esc).join(', ')}.</div>` : '');
   }
+  $('loteLista').addEventListener('change', e => { if (e.target.id === 'loteProv' && estado.lote) { estado.lote.provincia = e.target.value; guardarLote(); if (estado.informe) prepararPaso3(); } });
   $('loteLista').addEventListener('click', e => { const b = e.target.closest('[data-abrir]'); if (b) abrirCentro(b.dataset.abrir); });
   zonaDrop($('dropLote'), $('fLote'), async files => {
     const xl = files.find(f => /\.xlsx$/i.test(f.name)); const zips = files.filter(f => /\.zip$/i.test(f.name));
@@ -367,7 +371,17 @@
         if (!r.centros.length) throw new Error('no encuentro filas de posiciones con CT y VK en la hoja «' + hp.nombre + '».');
         if (estado.lote && !confirm('Ya hay un lote cargado. ¿Sustituirlo por el de ' + xl.name + '? (Lo hecho en cada centro se conserva.)')) return;
         guardarCentroActual();
-        estado.lote = { archivo: xl.name, centros: r.centros, soloDefectos: r.soloDefectos, actual: null };
+        // hoja CENTROS: municipio y dirección de cada centro
+        const info = {};
+        const hc = hojas.find(h => /^CENTROS?$/i.test(h.nombre.trim()));
+        if (hc) {
+          const fl = hc.texto.split('\n').map(l => l.split('\t'));
+          const cab = fl.find(f => f.some(x => /^CENTRO$/i.test(String(x).trim()))) || [];
+          const iC = cab.findIndex(x => /^CENTRO$/i.test(String(x).trim())), iM = cab.findIndex(x => /MUNICIPIO/i.test(x)), iD = cab.findIndex(x => /DIRECCI/i.test(x));
+          if (iC >= 0) fl.forEach(f => { const k = String(f[iC] || '').trim(); if (/^\d+$/.test(k) && r.centros.some(c => c.ct === k)) info[k] = { municipio: iM >= 0 ? String(f[iM] || '').trim() : '', direccion: iD >= 0 ? String(f[iD] || '').trim() : '' }; });
+        }
+        const prov = estado.lote && estado.lote.provincia ? estado.lote.provincia : provinciaCentroBase(r.centros[0].ct).nombre;
+        estado.lote = { archivo: xl.name, centros: r.centros, soloDefectos: r.soloDefectos, actual: null, info, provincia: prov };
         guardarLote();
       } catch (er) { alert('No se pudo leer ' + xl.name + ': ' + er.message); return; }
     }
@@ -516,6 +530,12 @@
   const sinAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
   const esBoletin = prov => sinAcento(prov) === 'MALAGA';
   function provinciaCentro(ct) {
+    const r = provinciaCentroBase(ct);
+    const L = estado.lote, k = String(ct).replace(/^0+(?=\d)/, '');
+    if (L && L.provincia && L.centros.some(c => String(c.ct).replace(/^0+(?=\d)/, '') === k)) return Object.assign({}, r, { nombre: L.provincia, origen: 'lote' });
+    return r;
+  }
+  function provinciaCentroBase(ct) {
     const k = String(ct).replace(/^0+(?=\d)/, '');
     const norm = p => PROVS.find(x => sinAcento(x) === sinAcento(p)) || p;
     try {
@@ -939,13 +959,15 @@
     const filas = m.filas.filter(r => !r.esPT);
     // ── tabla de posiciones ──
     let nNum = 0; try { const p = C.analizarNumeracion(m); nNum = (p.huecos || p.problemas || p || []).length || 0; } catch (e) {}
-    const sinIni = filas.filter(r => vacio(r.inicio)).map(nomF);
+    // INICIO vacío: AppSheet no guarda el 0, así que se toma como que sale del PT; solo se avisa si el apoyo está lejos del PT
+    const ptC = m.pt && m.pt.coords;
+    const sinIni = filas.filter(r => vacio(r.inicio) && (vacio(r.fin) || !ptC || !r.node || !r.node.coords || C.haversine(ptC, r.node.coords) > 80)).map(r => nomF(r) + (ptC && r.node && r.node.coords && !vacio(r.fin) ? ` — sin INICIO y a ${Math.round(C.haversine(ptC, r.node.coords))} m del PT: ¿de qué apoyo sale?` : ''));
     const sinFin = filas.filter(r => vacio(r.fin)).map(nomF);
     const sinSec = filas.filter(r => vacio(r.seccion)).map(nomF);
     const obsComp = (estado.obsSinTramo || []).slice();
     const grupos = [
       ['Faltan números de apoyo (arriba puedes renumerar)', nNum ? [`Hay ${nNum} problema${nNum === 1 ? '' : 's'} de numeración: revísalo en el recuadro de numeración de arriba.`] : []],
-      ['Falta INICIO', sinIni],
+      ['Falta INICIO (vacío se toma como que sale del PT)', sinIni],
       ['Falta FIN', sinFin],
       ['Falta SECCIÓN (puedes ponerla en «Secciones de los apoyos»)', sinSec],
       ['Observaciones que nombran otra salida pero el apoyo no tiene tramo que llegue a él (revisa INICIO/FIN)', obsComp]
@@ -988,12 +1010,14 @@
     $('p3Fecha').value = inf.fecha || fechaGestcd(inf.centro) || '';
     $('p3Tec').value = prov.tecnico || $('p3Tec').value || '';
     $('p3TecList').innerHTML = lsJson(LS_TEC, []).map(t => `<option value="${esc(t)}">`).join('');
-    const pobs = lsJson(LS_POB, {}); $('p3Pob').value = pobs[inf.centro] || '';
+    const pobs = lsJson(LS_POB, {}); const infoL = (estado.lote && estado.lote.info && estado.lote.info[String(inf.centro)]) || {};
+    $('p3Pob').value = pobs[inf.centro] || infoL.municipio || '';
     $('p3Dir').value = ''; $('p3DirInfo').textContent = 'Buscando la dirección…';
     Promise.resolve(cargarDirs()).then(d => {
       if (estado.informe !== inf) return;
       const k = UP(inf.centro), r = d[k] != null ? d[k] : d[k.replace(/^0+/, '')];
       if (r) { $('p3Dir').value = oracion(r); $('p3DirInfo').textContent = 'Dirección de la base de datos (puedes corregirla).'; }
+      else if (infoL.direccion) { $('p3Dir').value = oracion(infoL.direccion); $('p3DirInfo').textContent = 'Dirección de la hoja CENTROS del Excel (puedes corregirla).'; }
       else $('p3DirInfo').textContent = 'El centro no está en la base de datos de direcciones: escríbela.';
     });
     estado.p3Defs = inf.defectos.map(d => { const cod = UP(d.cod); return { apoyo: UP(d.apoyo), cod, des: UP(DEF_MAP[cod] ? DEF_MAP[cod].d : d.des), linea: UP(d.linea || inf.centro), obs: UP(d.obs) }; });
