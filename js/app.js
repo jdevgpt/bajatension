@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.23.0';
+  const APP_VERSION = '1.24.0';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -294,7 +294,7 @@
     if (estado.miniaturas) estado.miniaturas.forEach(u => { if (u) URL.revokeObjectURL(u); });
     estado.miniaturas = new Map(); estado.fotoElegida = {}; estado.avisoRegenerar = false; estado.fotosMarcadas = false; estado.tablaAvisada = null;
     (estado.fotos || []).concat(estado.descartadas || []).forEach(f => { if (f.mini) f.mini.then(u => URL.revokeObjectURL(u)).catch(() => {}); });
-    estado.capAuto = null; if ($('capAuto')) $('capAuto').innerHTML = '';
+    estado.capAuto = null; if ($('capAuto')) $('capAuto').innerHTML = ''; estado.compSeq = []; estado.compFirma = '';
     estado.captura = null; estado.anexo3 = null; estado.p3Defs = []; estado.gruposRep = null; estado.revDeshacer = null; estado.carpetaHecha = false; estado.ctFotos = '';
     estado.fotos = []; estado.descartadas = []; estado.mapaVK = {}; estado.mapaFotos = {}; estado.revAplicada = null; estado.revPendiente = null; estado.obsAnadidas = []; estado.obsSinTramo = []; estado.obsQuitadas = []; estado.kmzGenerado = null; estado.kmzModificado = null; estado.kmzLeido = null; estado.modelo = null; estado.informe = null;
     clearTimeout(estado.tGrav);
@@ -1185,6 +1185,7 @@
   }
   // ───────── Comprobación previa: qué falta o no encaja antes de generar ─────────
   function comprobar() {
+    try { pintarComp(); } catch (e) { console.error(e); }
     const zona = $('comprobacion'); if (!zona) return;
     let m; try { m = modeloDesdeTablas(); } catch (e) { zona.innerHTML = ''; return; }
     const nom = n => n.esPT ? 'PT ' + n.ct : `apoyo ${n.apoyo} (${C.salName(+n.salida)})`;
@@ -1426,6 +1427,103 @@
     [...tmp.querySelectorAll('select')].forEach((s, i) => { if (actual[i] !== undefined && [...s.options].some(o => o.value === actual[i])) s.value = actual[i]; });
     return tmp.innerHTML;
   }
+
+
+  // ───────── Editor fácil de salidas que van por apoyos de otra ─────────
+  // Escribe en el mismo recuadro de texto de siempre (txtComp), que sigue disponible en «Editar como texto».
+  const SAL_RE = 'SAL(?:IDA)?\\s*0*(\\d+)';
+  function leerLineaComp(l) {
+    const L = String(l).trim().toUpperCase().replace(/\s+/g, ' ');
+    let m = L.match(new RegExp(`^${SAL_RE} (\\d+) ?- ?(\\d+) ${SAL_RE}$`));
+    if (m) return { tipo: 'junto', base: +m[1], desde: +m[2], hasta: +m[3], sal: +m[4] };
+    m = L.match(new RegExp(`^(\\d+) ?- ?(\\d+) ${SAL_RE}$`));
+    if (m) return { tipo: 'junto', base: null, desde: +m[1], hasta: +m[2], sal: +m[3] };
+    m = L.match(new RegExp(`^${SAL_RE} ?[:=]? ?((?:\\d+ ?[,;\\-–\\s] ?)+\\d+)$`));
+    if (m) return { tipo: 'rec', sal: +m[1], apoyos: m[2].split(/[^\d]+/).filter(Boolean).map(Number) };
+    return null;
+  }
+  const chipSal = n => { const h = C.salHex(n), v = parseInt(h.slice(1), 16), luz = (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255; return `<span class="sal" style="background:${h};color:${luz > 0.6 ? '#1d2733' : '#fff'}">${C.salName(n)}</span>`; };
+  const nomAp = n => n === 0 ? 'PT' : String(n);
+  function lineasComp() { return $('txtComp').value.split(/\r?\n/).filter(x => x.trim()); }
+  function pintarComp() {
+    const lista = $('compLista'), form = $('compForm'); if (!lista) return;
+    let m = null;
+    try { if ($('txtMain').value.trim()) m = modeloDesdeTablas(); } catch (e) { m = null; }
+    const ls = lineasComp();
+    const avisosDe = l => m ? m.avisos.filter(a => a.includes(l.trim())) : [];
+    lista.innerHTML = ls.length ? ls.map((l, i) => {
+      const x = leerLineaComp(l), av = avisosDe(l);
+      const txt = !x ? `<code>${esc(l)}</code>`
+        : x.tipo === 'junto' ? `${chipSal(x.sal)} va junto a ${x.base ? 'la ' + chipSal(x.base) : 'la red'} del apoyo <b>${nomAp(x.desde)}</b> al <b>${nomAp(x.hasta)}</b>`
+        : `${chipSal(x.sal)} pasa por los apoyos <b>${x.apoyos.map(nomAp).join(' → ')}</b>`;
+      return `<div class="comp-it${av.length ? ' mal' : ''}"><span class="txt">${txt}${av.length ? `<div class="info" style="color:var(--aviso)">${av.map(esc).join('<br>')}</div>` : ''}</span><button class="sec peq" data-quitar-comp="${i}">Quitar</button></div>`;
+    }).join('') : '<div class="info" style="margin-bottom:6px">Ninguna por ahora.</div>';
+    if (!m) { form.innerHTML = ''; estado.compFirma = ''; return; }
+    // apoyos de cada salida (sin repetir) para los desplegables y los botones
+    const porSal = {};
+    m.nodes.filter(n => !n.esPT && n.apoyo != null).forEach(n => { (porSal[n.salida] = porSal[n.salida] || new Set()).add(n.apoyo); });
+    Object.keys(porSal).forEach(k => { porSal[k] = [...porSal[k]].sort((a, b) => a - b); });
+    const sals = Object.keys(porSal).map(Number).sort((a, b) => a - b);
+    const firma = JSON.stringify(porSal);
+    if (firma === estado.compFirma && form.innerHTML) return; // el formulario no cambia: se conserva lo que estés haciendo
+    estado.compFirma = firma;
+    const todas = [...new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].concat(sals))].sort((a, b) => a - b);
+    const optSal = (sel, lista2) => lista2.map(x => `<option value="${x}"${x === sel ? ' selected' : ''}>${C.salName(x)}</option>`).join('');
+    const modo = estado.compModo || 'junto';
+    const base = sals[0] || 1, otra = todas.find(x => x !== base) || 2;
+    estado.compSeq = estado.compSeq || [];
+    form.innerHTML = `<div class="comp-form">
+      <div class="modos"><button class="modo${modo === 'junto' ? ' on' : ''}" data-modo="junto">Va junto a otra salida</button><button class="modo${modo === 'rec' ? ' on' : ''}" data-modo="rec">Recorrido por apoyos sueltos</button></div>
+      <div data-panel="junto"${modo === 'junto' ? '' : ' hidden'}>
+        <div class="comp-frase">La <select id="cjSal">${optSal(otra, todas)}</select> va junto a la <select id="cjBase">${optSal(base, sals)}</select>
+          desde el apoyo <select id="cjDesde"></select> hasta el <select id="cjHasta"></select>
+          <button class="peq" id="cjAnadir">Añadir</button></div>
+        <div class="info" style="margin-top:6px">Por ejemplo: la SAL02 va junto a la SAL01 desde el apoyo 4 hasta el 9. Si luego solo sigue con otra, añade otra línea.</div>
+      </div>
+      <div data-panel="rec"${modo === 'rec' ? '' : ' hidden'}>
+        <div class="comp-frase">La <select id="crSal">${optSal(otra, todas)}</select> pasa por estos apoyos, en orden (pulsa los números):</div>
+        <div class="comp-apoyos"><div class="g"><b>PT</b><button data-ap="0">0</button></div>${sals.map(sl => `<div class="g"><b>${C.salName(sl)}</b>${porSal[sl].map(a => `<button data-ap="${a}">${a}</button>`).join('')}</div>`).join('')}</div>
+        <div class="comp-seq" id="crSeq"></div>
+        <div class="acciones" style="margin-top:8px"><button class="peq" id="crAnadir">Añadir recorrido</button><button class="sec peq" id="crBorrar">Deshacer el último</button><button class="sec peq" id="crVaciar">Limpiar</button></div>
+        <div class="info" style="margin-top:6px">Úsalo cuando la salida salta entre apoyos que no están unidos en la tabla (por ejemplo, del PT al 12 y luego al 7).</div>
+      </div></div>`;
+    estado.compPorSal = porSal;
+    rellenarDesdeHasta(); pintarSeq();
+  }
+  function rellenarDesdeHasta() {
+    const b = +$('cjBase').value, aps = [0].concat((estado.compPorSal || {})[b] || []);
+    const o = (sel) => aps.map(a => `<option value="${a}"${a === sel ? ' selected' : ''}>${nomAp(a)}</option>`).join('');
+    $('cjDesde').innerHTML = o(aps[0]); $('cjHasta').innerHTML = o(aps[aps.length - 1]);
+  }
+  function pintarSeq() { const z = $('crSeq'); if (z) z.innerHTML = estado.compSeq.length ? estado.compSeq.map(nomAp).join(' → ') : '<span class="info">Todavía ningún apoyo.</span>'; }
+  function anadirLineaComp(l) {
+    const ls = lineasComp();
+    if (ls.some(x => normLinea(x) === normLinea(l))) { alert('Esa ya está puesta.'); return false; }
+    ls.push(l); escribirComp(ls); pintarComp(); return true;
+  }
+  $('compLista').addEventListener('click', e => {
+    const b = e.target.closest('[data-quitar-comp]'); if (!b) return;
+    const ls = lineasComp(); ls.splice(+b.dataset.quitarComp, 1); escribirComp(ls); pintarComp();
+  });
+  $('compForm').addEventListener('change', e => { if (e.target.id === 'cjBase') rellenarDesdeHasta(); });
+  $('compForm').addEventListener('click', e => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.modo) { estado.compModo = t.dataset.modo; estado.compFirma = ''; pintarComp(); return; }
+    if (t.dataset.ap != null) { const a = +t.dataset.ap; if (estado.compSeq[estado.compSeq.length - 1] !== a) estado.compSeq.push(a); pintarSeq(); return; }
+    if (t.id === 'crBorrar') { estado.compSeq.pop(); pintarSeq(); return; }
+    if (t.id === 'crVaciar') { estado.compSeq = []; pintarSeq(); return; }
+    if (t.id === 'crAnadir') {
+      if (estado.compSeq.length < 2) { alert('Pulsa al menos dos apoyos.'); return; }
+      if (anadirLineaComp(`${C.salName(+$('crSal').value)}: ${estado.compSeq.join(', ')}`)) { estado.compSeq = []; pintarSeq(); }
+      return;
+    }
+    if (t.id === 'cjAnadir') {
+      const s2 = +$('cjSal').value, b = +$('cjBase').value, d = +$('cjDesde').value, h = +$('cjHasta').value;
+      if (s2 === b) { alert('Elige dos salidas distintas.'); return; }
+      if (d === h) { alert('El apoyo de inicio y el de fin tienen que ser distintos.'); return; }
+      anadirLineaComp(`${C.salName(b)} ${d}-${h} ${C.salName(s2)}`);
+    }
+  });
 
   // ── «+ salida»: otra salida pasa por el tramo que llega a este apoyo (circuito doble) ──
   // Se escribe en el recuadro de recorridos como «SAL01 3-4 SAL02» (del 3 al 4 de la SAL01 va también la SAL02):

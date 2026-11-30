@@ -184,6 +184,22 @@
   .ico.gira{animation:gira .9s linear infinite}
   @keyframes gira{to{transform:rotate(360deg)}}
   .ico-drop{display:block;margin:0 auto 6px;color:var(--primario);opacity:.85;pointer-events:none}
+  .comp-it{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--borde);border-left:4px solid var(--primario);border-radius:8px;background:var(--superficie-2);margin-bottom:6px;font-size:14.5px}
+  .comp-it .txt{flex:1}
+  .comp-it.mal{border-left-color:var(--aviso-barra);background:var(--aviso-suave)}
+  .comp-it .sal{display:inline-block;padding:0 7px;border-radius:6px;font-weight:700;color:#fff;font-size:13px}
+  .comp-form{border:1px dashed var(--borde-fuerte);border-radius:10px;padding:12px 14px;margin-top:8px;background:var(--superficie)}
+  .comp-form .modos{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+  .comp-form .modo{background:var(--superficie-2);color:var(--texto-2);border:1px solid var(--borde);font-weight:550;font-size:13.5px;padding:6px 12px}
+  .comp-form .modo.on{background:var(--primario-suave);color:var(--texto);border-color:var(--primario)}
+  .comp-frase{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14.5px}
+  .comp-frase select{font:inherit;padding:5px 8px;border:1px solid var(--borde-fuerte);border-radius:7px;background:var(--input)}
+  .comp-apoyos{display:flex;flex-direction:column;gap:6px;margin:10px 0 4px}
+  .comp-apoyos .g{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+  .comp-apoyos .g b{min-width:52px;font-size:13px;color:var(--texto-2)}
+  .comp-apoyos button{padding:3px 9px;font-size:13px;font-weight:600;min-width:34px;justify-content:center;background:var(--superficie-2);color:var(--texto);border:1px solid var(--borde)}
+  .comp-apoyos button:hover{border-color:var(--primario);background:var(--primario-suave)}
+  .comp-seq{min-height:34px;padding:6px 10px;border-radius:8px;background:var(--superficie-2);border:1px solid var(--borde);font-weight:600;margin-top:6px}
   .img-borde{border:1px solid var(--borde);border-radius:6px}
   .sel-fila td{background:var(--primario-suave)!important}
 </style>
@@ -250,9 +266,14 @@
       <div id="secciones" style="margin-top:8px"></div>
     </details>
     <div style="margin-top:14px">
-      <label class="t" for="txtComp">Recorrido de salidas que pasan por apoyos de otra <span class="opc">(opcional · solo para este proyecto)</span></label>
-      <textarea id="txtComp" style="min-height:62px;white-space:pre-wrap" placeholder="Una salida por línea, con los apoyos por los que pasa en orden. Ejemplos:&#10;SAL03: 0, 12, 7, 13, 14, 15, 16, 17&#10;SAL02: 0, 1, 2, 3"></textarea>
-      <div class="info">Para cada par de apoyos seguidos: si ya es un tramo de esa salida, no cambia nada; si es un tramo de otra salida, dibuja las líneas una al lado de otra en orden de salida (SAL01, SAL02…), a 1,5 m (con más de 3 se juntan sin solaparse); la que luego se desvía va desde el principio por ese lado para no cruzarse; y si el tramo no está en la tabla (como 12 → 7), lo dibuja. El 0 es el PT. También vale la forma antigua «3-8 SAL02» (del 3 al 8 por la red, también va la SAL02).</div>
+      <label class="t">Salidas que van por apoyos de otra salida <span class="opc">(opcional · solo para este proyecto)</span></label>
+      <div class="info" style="margin-bottom:8px">Para circuitos dobles o salidas que comparten apoyos. Se dibujan en paralelo en el KMZ y sus metros cuentan en el KMZ y en el ANEXO III. Las que se leen de las observaciones ya salen aquí.</div>
+      <div id="compLista"></div>
+      <div id="compForm"></div>
+      <details id="detCompTxt" style="margin-top:6px"><summary>Editar como texto <span class="opc">(avanzado)</span></summary>
+        <textarea id="txtComp" style="min-height:62px;white-space:pre-wrap;margin-top:6px" placeholder="Una línea por recorrido. Ejemplos:&#10;SAL01 3-8 SAL02   (del apoyo 3 al 8 de la SAL01 va también la SAL02)&#10;SAL03: 0, 12, 7, 13   (la SAL03 pasa por esos apoyos, en ese orden; el 0 es el PT)"></textarea>
+        <div class="info">Para cada par de apoyos seguidos: si ya es un tramo de esa salida, no cambia nada; si es un tramo de otra salida, dibuja las líneas una al lado de otra en orden de salida (SAL01, SAL02…), a 1,5 m (con más de 3 se juntan sin solaparse); la que luego se desvía va desde el principio por ese lado para no cruzarse; y si el tramo no está en la tabla (como 12 → 7), lo dibuja.</div>
+      </details>
     </div>
     <div style="margin-top:14px">
       <label class="t">Fotografías <span class="opc">(los ZIP tal como los descargas)</span></label>
