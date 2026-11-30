@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.24.0';
+  const APP_VERSION = '1.25.0';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -705,6 +705,7 @@
   function marcarPaso(paso, ct) {
     try {
       if (!ct) ct = modeloDesdeTablas().ct;
+      if (String(ct).trim() === '99901') return false; // centro de demostración
       const k = String(ct).trim().toUpperCase().replace(/^0+(?=\d)/, ''); if (!k) return false;
       const m = JSON.parse(localStorage.getItem('jdev_pasos') || '{}') || {};
       m[k] = Object.assign({}, m[k], { [paso]: Date.now() });
@@ -716,7 +717,7 @@
   function avisarTabla() {
     try {
       const m = modeloDesdeTablas(); const k = String(m.ct).replace(/^0+(?=\d)/, '');
-      if (estado.tablaAvisada === k) return;
+      if (estado.tablaAvisada === k || k === CT_DEMO) return;
       const reg = JSON.parse(localStorage.getItem('jdev_pasos') || '{}') || {};
       const tipo = m.pt && /^CT/i.test(String(m.pt.row.tipo).trim()) ? 'CT' : 'PT';
       reg[k] = Object.assign({}, reg[k], { tabla: Date.now(), tipo });
@@ -1083,6 +1084,10 @@
       if (c.esVK && c.antes && c.despues && c.antes !== c.despues) nuevoVK[c.antes] = c.despues;
       if (c.ruta && base(c.antes) && base(c.despues) && base(c.antes) !== base(c.despues)) nuevasF[base(c.antes).toLowerCase()] = base(c.despues);
     });
+    // un VK corregido que sigue siendo el de otra fila (estaba repetido) no se lleva las fotos de esa otra fila; un cruce A↔B sí
+    const celdasNuevas = new Set(mainNuevo.split(/\r?\n/).flatMap(l => l.split(/[\t;]/).map(x => x.trim())));
+    const nv0 = Object.assign({}, nuevoVK);
+    Object.keys(nv0).forEach(k => { if (celdasNuevas.has(k) && !(nv0[k] in nv0)) delete nuevoVK[k]; });
     const inv = {}; const tot = mapaTotal(); Object.keys(tot).forEach(k => { inv[tot[k]] = k; });
     if (Object.keys(inv).length) {
       const reInv = new RegExp('(?<!\\d)(' + Object.keys(inv).sort((a, b) => b.length - a.length).join('|') + ')(?!\\d)', 'g');
@@ -1835,6 +1840,90 @@
 
   // ───────── PWA y aviso de versión nueva ─────────
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+
+  // ───────── Centro de demostración (CT 99901, inventado) ─────────
+  // Rellena las tablas y los dos ZIP de fotos con datos de prueba que tienen a propósito los casos que la app
+  // sabe arreglar: VK cruzado, ruta de foto que no coincide, hueco en la numeración, sección vacía, salida
+  // compartida en las observaciones (y una de alumbrado que no cuenta), foto repetida, varios ZOBX y un «/».
+  const CT_DEMO = '99901';
+  function datosDemo() {
+    const ct = CT_DEMO, hoy = new Date(), fecha = `${String(hoy.getDate()).padStart(2, '0')}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
+    const vk = (sal, ap) => ap === 0 ? ct + '000000' : `${ct}01${String(sal).padStart(2, '0')}${String(ap).padStart(2, '0')}`;
+    const lat0 = 38.68830, lon0 = -6.41180;
+    const c = (dl, dn) => `${(lat0 + dl).toFixed(6)}, ${(lon0 + dn).toFixed(6)}`;
+    const hora = i => `10${String(10 + i).padStart(2, '0')}${String((i * 7) % 60).padStart(2, '0')}`;
+    const filas = [], fotosPos = [], defs = [], fotosDef = [];
+    const fila = (o) => {
+      const r = new Array(43).fill('');
+      r[0] = fecha; r[1] = ct; r[2] = o.sal === 0 ? '0' : '1'; r[3] = String(o.sal); r[4] = String(o.ap); r[5] = o.tipo;
+      r[6] = o.ini; r[7] = o.fin; r[8] = o.secc || ''; r[10] = o.obs || ''; r[13] = o.coord; r[14] = 'CERRADO'; r[15] = '0.43';
+      r[16] = 'demo@ejemplo.es'; r[22] = fecha; r[24] = o.vkTabla || vk(o.sal, o.ap);
+      const v = o.vkRuta || r[24];
+      (o.fotos || 1) && [...Array(o.fotos || 1)].forEach((_, k) => { const n = `Posicione_Images/${v}.Imagen general ${k + 1}.${hora(filas.length + k)}.jpg`; if (k < 2) r[25 + k] = n; fotosPos.push({ n, t: `Apoyo ${o.ap === 0 ? 'PT' : o.ap}`, s: `foto general ${k + 1}` }); });
+      r[27] = o.coord;
+      if (o.cgp) { const n = `Posicione_Images/${v}.Imagen CGP-CGM 1.${hora(filas.length)}.jpg`; r[28] = n; fotosPos.push({ n, t: `Apoyo ${o.ap}`, s: 'CGP/CPM' }); }
+      if (o.repetida) fotosPos.push({ n: `Posicione_Images/${v}.Imagen general 1.${hora(filas.length + 30)}.jpg`, t: `Apoyo ${o.ap}`, s: 'foto repetida (otra toma)' });
+      filas.push(r.join('\t'));
+    };
+    const def = (sal, ap, cod, desc, coord, tipo) => {
+      const v = vk(sal, ap), t = hora(40 + defs.length), base = cod.replace(/_\d+$/, '').replace(/\d+$/, m => m) ;
+      const n = `Defecto_Images/${ct}/${v}${cod}.Imagen1.${t}.jpg`;
+      const r = new Array(16).fill(''); r[2] = tipo; r[3] = ct; r[6] = base.startsWith('ZOBX') ? 'ZOBX' : cod; r[8] = desc; r[9] = n; r[10] = `${cod}.Imagen1.${t}.jpg`; r[11] = coord; r[13] = v + cod; r[14] = v; r[15] = 'demo@ejemplo.es';
+      defs.push(r.join('\t')); fotosDef.push({ n, t: `${cod} · apoyo ${ap === 0 ? 'PT' : ap}`, s: desc });
+    };
+    // PT
+    fila({ sal: 0, ap: 0, tipo: 'PT_CD', ini: '0', fin: '0', obs: '2 SALIDAS AEREO', coord: c(0, 0), fotos: 2 });
+    // SAL01: 1, 2, 3 (CGP), 4, 5, 7, 8  → falta el 6
+    const s1 = [[1, 'Hormigón', 'RZ95', 'VA TAMBIEN LA SALIDA 2'], [2, 'Hormigón', 'RZ95', 'S02 POR EL MISMO APOYO'], [3, 'Hormigón CGP CPM', 'RZ95', 'CON CGP. SALIDA 2 DERIVA AQUI'],
+      [4, 'Madera', 'RZ50', 'CRUZA LINEA DE ALUMBRADO PUBLICO'], [5, 'Madera', 'RZ50', ''], [7, 'Postecillo', 'RZ50', ''], [8, 'Madera', 'RZ50', 'FIN DE LINEA']];
+    s1.forEach(([ap, tipo, secc, obs], i) => fila({ sal: 1, ap, tipo, ini: String(i ? s1[i - 1][0] : 0), fin: String(ap), secc, obs, coord: c(0.00004 * (i + 1), -0.00042 * (i + 1)), cgp: /CGP/.test(tipo), repetida: ap === 4 }));
+    // SAL02: deriva del 3 → 9, 10 (VK cruzado), 11 (sin sección), 12 (ruta de foto que no coincide)
+    const p3 = [0.00004 * 3, -0.00042 * 3];
+    fila({ sal: 2, ap: 9, tipo: 'Hormigón', ini: '3', fin: '9', secc: 'RZ95', coord: c(p3[0] + 0.00032, p3[1] + 0.00006) });
+    fila({ sal: 2, ap: 10, tipo: 'Hormigón CGP CPM', ini: '9', fin: '10', secc: 'RZ95', obs: 'CON CGP', coord: c(p3[0] + 0.00064, p3[1] + 0.00012), cgp: true, vkTabla: vk(2, 11), vkRuta: vk(2, 10) });
+    fila({ sal: 2, ap: 11, tipo: 'Madera', ini: '10', fin: '11', secc: '', coord: c(p3[0] + 0.00096, p3[1] + 0.00018) });
+    fila({ sal: 2, ap: 12, tipo: 'Madera', ini: '11', fin: '12', secc: 'RZ50', coord: c(p3[0] + 0.00128, p3[1] + 0.00024), vkRuta: vk(2, 21) });
+    // defectos: dos ZOBX en el 2 (uno con «/»), un G56X en el 5 y un H43X en el 10
+    def(1, 2, 'ZOBX', 'MASA VEGETAL EN APOYO', c(0.00008, -0.00084), 'Hormigón');
+    def(1, 2, 'ZOBX_1', 'ARBOLADO/ZONA DE PASO', c(0.00008, -0.00084), 'Hormigón');
+    def(1, 5, 'G56X', 'CRUCE CON CALLE CON PINZA DE ANCLAJE ROTA', c(0.00020, -0.00210), 'Madera');
+    def(2, 10, 'H43X', 'FALTAN GRAPAS EN CABLE TRENZADO', c(p3[0] + 0.00064, p3[1] + 0.00012), 'Hormigón CGP CPM');
+    return { main: filas.join('\n'), def: defs.join('\n'), fotosPos, fotosDef };
+  }
+  async function fotoDemo(t, s, i) {
+    const cv = document.createElement('canvas'); cv.width = 1600; cv.height = 1200; const g = cv.getContext('2d');
+    const tonos = [[52, 101, 164], [46, 125, 90], [140, 98, 57], [96, 76, 150], [60, 120, 140]], [r, gg, b] = tonos[i % tonos.length];
+    const gr = g.createLinearGradient(0, 0, 1600, 1200); gr.addColorStop(0, `rgb(${r},${gg},${b})`); gr.addColorStop(1, `rgb(${r * .5 | 0},${gg * .5 | 0},${b * .5 | 0})`);
+    g.fillStyle = gr; g.fillRect(0, 0, 1600, 1200);
+    g.strokeStyle = 'rgba(255,255,255,.25)'; g.lineWidth = 14; g.beginPath(); g.moveTo(800, 1200); g.lineTo(800, 260); g.moveTo(560, 330); g.lineTo(1040, 330); g.stroke();
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = 'bold 120px Arial'; g.fillText(t, 800, 620);
+    g.font = '60px Arial'; g.fillText(s, 800, 720); g.font = '40px Arial'; g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText('FOTO DE DEMOSTRACIÓN · CT ' + CT_DEMO, 800, 1120);
+    return new Promise(res => cv.toBlob(res, 'image/jpeg', 0.8));
+  }
+  async function zipDemo(lista, nombre) {
+    const z = new JSZip(); let i = 0;
+    for (const f of lista) z.file(f.n, await fotoDemo(f.t, f.s, i++));
+    return new File([await z.generateAsync({ type: 'blob' })], nombre, { type: 'application/zip' });
+  }
+  $('btnDemo').addEventListener('click', async () => {
+    const r = await preguntar('Cargar el centro de demostración',
+      `Se borra el proyecto actual (y el lote de varios centros, si hay) y se carga un centro inventado, el <b>CT ${CT_DEMO}</b>, con sus dos ZIP de fotos.<br><br>Trae a propósito cosas que corregir para que pruebes la app: un VK cruzado y una ruta de foto que no coincide (correcciones de AppSheet), el apoyo 6 que falta (numeración), una sección vacía, salidas compartidas en las observaciones (y una de alumbrado que no cuenta), una foto repetida y dos ZOBX en el mismo apoyo.<br><br>No se marca nada en GestCD.`,
+      [{ v: 'si', t: 'Cargar la demo', principal: true }, { v: 'no', t: 'Cancelar', sec: true }]);
+    if (r !== 'si') return;
+    const b = $('btnDemo'), t = b.textContent; b.disabled = true; b.textContent = 'Preparando la demo…';
+    try {
+      reiniciarProyecto(); quitarLote();
+      const d = datosDemo();
+      $('txtMain').value = d.main; $('txtMain').dispatchEvent(new Event('input'));
+      $('txtDef').value = d.def; $('txtDef').dispatchEvent(new Event('input'));
+      const [zp, zd] = await Promise.all([zipDemo(d.fotosPos, `Fotos posiciones ${CT_DEMO}.zip`), zipDemo(d.fotosDef, `Fotos defectos ${CT_DEMO}.zip`)]);
+      await new Promise(res => setTimeout(res, 700));
+      await anadirFotos([zp], 'pos'); await anadirFotos([zd], 'def');
+      $('paso1').scrollIntoView({ behavior: 'smooth' });
+    } catch (e) { console.error(e); alert('No se pudo cargar la demo: ' + e.message); }
+    finally { b.disabled = false; b.textContent = t; }
+  });
+
   // ───────── modo claro / oscuro ─────────
   function pintarTema() { const o = document.documentElement.dataset.tema === 'oscuro'; $('btnTema').textContent = o ? 'Claro' : 'Oscuro'; const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = o ? '#141c26' : '#1e3a5a'; }
   $('btnTema').addEventListener('click', () => {

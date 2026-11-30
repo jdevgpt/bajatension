@@ -29,12 +29,14 @@
     filtro: '<path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/>',
     imagen: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
     almohadilla: '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>',
+    jugar: '<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/>',
     goma: '<path d="M7 21h10"/><path d="m5 15 9-9 5 5-9 9H8z"/>',
   };
   const REGLAS = [
     [/^Cargar/, 'subir'],
     [/…$/, 'girando'],
     [/^Nuevo proyecto/, 'nuevo'],
+    [/^Demo$|^Cargar la demo/, 'jugar'],
     [/^Oscuro$/, 'luna'], [/^Claro$/, 'sol'],
     [/^Descargar carpeta|FOTOS ORIGINALES|fotos renombradas/i, 'carpeta'],
     [/^Descargar solo el Word/, 'documento'],

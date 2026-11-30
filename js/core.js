@@ -988,6 +988,10 @@
     const vistos = {}; filasM.forEach(x => { if (quitar.has(x.i)) return; const v = trim(x.c[iv]); (vistos[v] = vistos[v] || []).push(x.i + 1); });
     Object.keys(vistos).forEach(v => { if (vistos[v].length > 1) revisar.push(`VK ${v} repetido en las filas ${vistos[v].join(', ')} de POSICIONES: revisa el número de apoyo.`); });
     const vkFinales = new Set(filasM.filter(x => !quitar.has(x.i)).map(x => trim(x.c[iv])));
+    // un VK que se corrige pero que sigue siendo el de otra fila (VK repetido) no arrastra las fotos de esa otra fila
+    // (si es un cruce, A→B y B→A, sí se cambian)
+    const mv0 = Object.assign({}, mapaVK);
+    Object.keys(mv0).forEach(v => { if (vkFinales.has(v) && !(mv0[v] in mv0)) delete mapaVK[v]; });
     const porI = new Map(filasM.map(x => [x.i, x]));
     const mainOut = lineasM.map((l, i) => quitar.has(i) ? null : (porI.has(i) ? porI.get(i).c.join(sepM) : l)).filter(l => l !== null).join('\n');
     // ── DEFECTOS ──
