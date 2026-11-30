@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.22.0';
+  const APP_VERSION = '1.22.1';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -272,9 +272,9 @@
   });
 
   $('btnNuevo').addEventListener('click', () => {
-    if (!confirm('¿Empezar un proyecto nuevo? Se borra todo lo del proyecto actual: tablas, correcciones, fotos, KMZ, captura del ANEXO I, ANEXO III, datos del informe/certificado y el envío pendiente al informe.' + (estado.lote ? '\n\n(El lote de varios centros se conserva.)' : ''))) return;
+    if (!confirm('¿Empezar un proyecto nuevo? Se borra todo: tablas, correcciones, fotos, KMZ, captura del ANEXO I, ANEXO III, datos del informe/certificado, el envío pendiente al informe' + (estado.lote ? ' y el lote de varios centros con lo guardado de cada uno' : '') + '.\n\nLo que ya hayas descargado no se toca.')) return;
     reiniciarProyecto();
-    if (estado.lote) { estado.lote.actual = null; guardarLote(); pintarLote(); }
+    quitarLote();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
   function reiniciarProyecto() {
@@ -294,6 +294,7 @@
     if (estado.miniaturas) estado.miniaturas.forEach(u => { if (u) URL.revokeObjectURL(u); });
     estado.miniaturas = new Map(); estado.fotoElegida = {}; estado.avisoRegenerar = false; estado.fotosMarcadas = false; estado.tablaAvisada = null;
     (estado.fotos || []).concat(estado.descartadas || []).forEach(f => { if (f.mini) f.mini.then(u => URL.revokeObjectURL(u)).catch(() => {}); });
+    estado.capAuto = null; if ($('capAuto')) $('capAuto').innerHTML = '';
     estado.captura = null; estado.anexo3 = null; estado.p3Defs = []; estado.gruposRep = null; estado.revDeshacer = null; estado.carpetaHecha = false; estado.ctFotos = '';
     estado.fotos = []; estado.descartadas = []; estado.mapaVK = {}; estado.mapaFotos = {}; estado.revAplicada = null; estado.revPendiente = null; estado.obsAnadidas = []; estado.obsSinTramo = []; estado.obsQuitadas = []; estado.kmzGenerado = null; estado.kmzModificado = null; estado.kmzLeido = null; estado.modelo = null; estado.informe = null;
     clearTimeout(estado.tGrav);
@@ -418,10 +419,17 @@
     // el centro abierto recibe sus fotos
     if (estado.lote.actual) { const nuevas = fotosDelCentro(estado.lote.actual).filter(f => !estado.fotos.some(x => x.crudo === f.crudo)); if (nuevas.length) { estado.fotos.push(...nuevas); renombrarCampo(); pintarFotos(); } }
   }
+  function quitarLote() {
+    (estado.lote ? estado.lote.centros : []).forEach(c => { try { localStorage.removeItem(claveGuardado(c.ct)); } catch (e) {} });
+    // por si quedó algo guardado de un lote anterior
+    try { Object.keys(localStorage).filter(k => k.startsWith('bajatension.lote.c.')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+    estado.lote = null; estado.loteFotos = []; guardarLote(); pintarLote();
+    ['fLote', 'fLoteDef'].forEach(id => { if ($(id)) $(id).value = ''; });
+    if ($('loteRes')) $('loteRes').innerHTML = '';
+  }
   $('btnQuitarLote').addEventListener('click', () => {
     if (!confirm('¿Quitar el lote de varios centros? Se borra la lista y lo guardado de cada centro (no lo que ya hayas descargado).')) return;
-    (estado.lote ? estado.lote.centros : []).forEach(c => { try { localStorage.removeItem(claveGuardado(c.ct)); } catch (e) {} });
-    estado.lote = null; estado.loteFotos = []; guardarLote(); pintarLote();
+    quitarLote();
   });
   // KMZ de todos los centros que no tengan nada pendiente (sin correcciones ni avisos en la comprobación)
   $('btnKmzLote').addEventListener('click', async () => {
