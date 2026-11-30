@@ -785,6 +785,11 @@
   // Lee el KML respetando las carpetas (APOYOS, SALIDAS, CGP_CPM, ZOBX, DEFECTOS)
   function parseKml(kml) {
     const puntos = [], lineas = [];
+    // colores de línea de los estilos (para dibujar la captura): Style, StyleMap (normal) e inline
+    const estilos = {};
+    for (const mm of kml.matchAll(/<Style\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/Style>/g)) { const c = mm[2].match(/<LineStyle>[\s\S]*?<color>\s*([0-9a-fA-F]{8})\s*<\/color>/); if (c) estilos[mm[1]] = c[1]; }
+    for (const mm of kml.matchAll(/<StyleMap\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/StyleMap>/g)) { const n = mm[2].match(/<key>normal<\/key>\s*<styleUrl>#?([^<]+)<\/styleUrl>/); if (n && estilos[n[1].trim()]) estilos[mm[1]] = estilos[n[1].trim()]; }
+    const colorDe = body => { const c = body.match(/<LineStyle>[\s\S]*?<color>\s*([0-9a-fA-F]{8})\s*<\/color>/); if (c) return c[1]; const u = body.match(/<styleUrl>#?([^<]+)<\/styleUrl>/); return u ? estilos[u[1].trim()] || null : null; };
     const re = /<Folder\b[^>]*>|<\/Folder>|<Placemark\b([^>]*)>([\s\S]*?)<\/Placemark>/g; let m;
     const stack = [];
     const num = s => s.trim().split(/\s+/).map(t => t.split(',').map(Number)).filter(p => p.length >= 2 && isFinite(p[0]) && isFinite(p[1]));
@@ -812,7 +817,7 @@
         if (ps.length >= 2) {
           let largo = 0; for (let i = 1; i < ps.length; i++) largo += haversine({ lat: ps[i - 1][1], lon: ps[i - 1][0] }, { lat: ps[i][1], lon: ps[i][0] });
           const sub = stack.length ? stack[stack.length - 1] : '';
-          lineas.push({ carpeta, sub, name, largo, ini: { lat: ps[0][1], lon: ps[0][0] }, fin: { lat: ps[ps.length - 1][1], lon: ps[ps.length - 1][0] } });
+          lineas.push({ carpeta, sub, name, largo, ini: { lat: ps[0][1], lon: ps[0][0] }, fin: { lat: ps[ps.length - 1][1], lon: ps[ps.length - 1][0] }, pts: ps.map(p => ({ lat: p[1], lon: p[0] })), color: colorDe(body) });
         }
       }
     }

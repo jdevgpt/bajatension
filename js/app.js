@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.19.0';
+  const APP_VERSION = '1.20.0';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -450,6 +450,114 @@
     $('loteRes').innerHTML = `<div class="ok-box">✔ KMZ generados: ${hechos.length ? hechos.join(', ') : 'ninguno'}.</div>` + (saltados.length ? `<div class="t-aviso"><b>Saltados (ábrelos y revísalos):</b></div>${listaAvisos(saltados, 't-aviso')}` : '');
   });
   setTimeout(pintarLote, 0); // cuando todo el script está cargado
+
+
+  // ───────── Captura automática del ANEXO I (KMZ sobre satélite) ─────────
+  // Teselas de satélite de Esri World Imagery (requieren conexión); si no cargan, se dibuja sobre fondo liso.
+  const CAP_W = 1600, CAP_H = 950;
+  async function capturaAutomatica(kmzObj) {
+    const { kml, zip } = await leerKmz(kmzObj);
+    const kd = C.parseKml(kml);
+    const pts = kd.puntos.map(p => ({ lat: p.lat, lon: p.lon })).concat(kd.lineas.flatMap(l => l.pts || [l.ini, l.fin]));
+    if (!pts.length) throw new Error('El KMZ no tiene nada que dibujar.');
+    const W = (lat, lon, z) => { const n = 256 * Math.pow(2, z), s = Math.sin(lat * Math.PI / 180); return { x: (lon + 180) / 360 * n, y: (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n }; };
+    const lat0 = Math.min(...pts.map(p => p.lat)), lat1 = Math.max(...pts.map(p => p.lat)), lon0 = Math.min(...pts.map(p => p.lon)), lon1 = Math.max(...pts.map(p => p.lon));
+    const margen = 90;
+    let z = 19;
+    while (z > 3) { const a = W(lat1, lon0, z), b = W(lat0, lon1, z); if (b.x - a.x <= CAP_W - 2 * margen && b.y - a.y <= CAP_H - 2 * margen) break; z--; }
+    const c0 = W((lat0 + lat1) / 2, (lon0 + lon1) / 2, z);
+    const ox = c0.x - CAP_W / 2, oy = c0.y - CAP_H / 2;
+    const P = p => { const w = W(p.lat, p.lon, z); return { x: w.x - ox, y: w.y - oy }; };
+    const cv = document.createElement('canvas'); cv.width = CAP_W; cv.height = CAP_H;
+    const g = cv.getContext('2d'); g.fillStyle = '#3b4a3f'; g.fillRect(0, 0, CAP_W, CAP_H);
+    // teselas
+    let okT = 0, malT = 0;
+    const tx0 = Math.floor(ox / 256), ty0 = Math.floor(oy / 256), tx1 = Math.floor((ox + CAP_W) / 256), ty1 = Math.floor((oy + CAP_H) / 256);
+    const cargas = [];
+    for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) {
+      cargas.push(new Promise(res => {
+        const img = new Image(); img.crossOrigin = 'anonymous';
+        const t = setTimeout(() => { malT++; res(); }, 12000);
+        img.onload = () => { clearTimeout(t); g.drawImage(img, tx * 256 - ox, ty * 256 - oy, 256, 256); okT++; res(); };
+        img.onerror = () => { clearTimeout(t); malT++; res(); };
+        img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${ty}/${tx}`;
+      }));
+    }
+    await Promise.all(cargas);
+    // líneas
+    const kmlColor = c => c && c.length === 8 ? `rgba(${parseInt(c.slice(6, 8), 16)},${parseInt(c.slice(4, 6), 16)},${parseInt(c.slice(2, 4), 16)},${(parseInt(c.slice(0, 2), 16) / 255).toFixed(2)})` : null;
+    const pal = ['#ff3b30', '#0a84ff', '#30d158', '#ffd60a', '#bf5af2', '#ff9f0a', '#64d2ff', '#ff375f'];
+    const salIdx = {}; let k = 0;
+    kd.lineas.forEach(l => {
+      const ps = (l.pts || [l.ini, l.fin]).map(P);
+      const col = kmlColor(l.color) || pal[(salIdx[l.sub] != null ? salIdx[l.sub] : (salIdx[l.sub] = k++)) % pal.length];
+      g.lineCap = 'round'; g.lineJoin = 'round';
+      g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 6; g.beginPath(); ps.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.stroke();
+      g.strokeStyle = col; g.lineWidth = 3.5; g.beginPath(); ps.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.stroke();
+    });
+    // puntos: apoyos, PT, CGP y defectos
+    const etiqueta = (txt, p, color) => { g.font = 'bold 15px Arial'; g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,.85)'; g.strokeText(txt, p.x + 9, p.y - 8); g.fillStyle = color || '#fff'; g.fillText(txt, p.x + 9, p.y - 8); };
+    // mismos símbolos que la leyenda del KMZ: apoyo amarillo, apoyo con CGP verde, CGP punto verde oscuro, defecto bandera roja, ZOBX rombo rojo
+    const cgps = kd.puntos.filter(p => p.carpeta === 'CGP_CPM');
+    const pin = (p, color) => {
+      g.beginPath(); g.moveTo(p.x, p.y); g.bezierCurveTo(p.x - 9, p.y - 12, p.x - 8, p.y - 24, p.x, p.y - 24); g.bezierCurveTo(p.x + 8, p.y - 24, p.x + 9, p.y - 12, p.x, p.y);
+      g.fillStyle = color; g.fill(); g.lineWidth = 1.5; g.strokeStyle = 'rgba(0,0,0,.7)'; g.stroke();
+      g.beginPath(); g.arc(p.x, p.y - 16, 3, 0, 2 * Math.PI); g.fillStyle = 'rgba(0,0,0,.35)'; g.fill();
+    };
+    kd.puntos.forEach(pt => {
+      const p = P(pt);
+      if (pt.carpeta === 'ZOBX') {
+        g.fillStyle = '#e8211a'; g.strokeStyle = '#fff'; g.lineWidth = 1.5;
+        g.beginPath(); g.moveTo(p.x + 14, p.y - 18); g.lineTo(p.x + 21, p.y - 10); g.lineTo(p.x + 14, p.y - 2); g.lineTo(p.x + 7, p.y - 10); g.closePath(); g.fill(); g.stroke();
+      } else if (pt.carpeta === 'DEFECTOS') {
+        g.strokeStyle = '#222'; g.lineWidth = 2; g.beginPath(); g.moveTo(p.x - 12, p.y); g.lineTo(p.x - 12, p.y - 22); g.stroke();
+        g.fillStyle = '#e8211a'; g.beginPath(); g.moveTo(p.x - 12, p.y - 22); g.lineTo(p.x, p.y - 17); g.lineTo(p.x - 12, p.y - 12); g.closePath(); g.fill();
+      } else if (pt.carpeta === 'CGP_CPM') {
+        g.beginPath(); g.arc(p.x, p.y, 5, 0, 2 * Math.PI); g.fillStyle = '#0b5d1e'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.stroke();
+      } else {
+        const esPT = /^(PT|CT)/i.test(pt.name) || /\d000000$/.test(pt.name);
+        const conCgp = cgps.some(c => C.haversine(c, pt) < 3);
+        if (esPT) { g.fillStyle = '#e8211a'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.fillRect(p.x - 8, p.y - 8, 16, 16); g.strokeRect(p.x - 8, p.y - 8, 16, 16); }
+        else pin(p, conCgp ? '#25a244' : '#ffd400');
+        const n = esPT ? (pt.name.match(/^(PT|CT)/i) ? pt.name : 'PT ' + pt.name.replace(/000000$/, '')) : (/^\d{9,}$/.test(pt.name) ? String(+pt.name.slice(-2)) : pt.name);
+        etiqueta(n, { x: p.x + 2, y: p.y - (esPT ? 4 : 14) }, esPT ? '#ffd60a' : '#fff');
+      }
+    });
+    // leyenda del KMZ (esquina inferior izquierda) y atribución
+    const ley = zip && (zip.file('files/leyenda.png') || zip.file(/leyenda\.png$/i)[0]);
+    if (ley) {
+      const b = await ley.async('blob'); const bmp = await createImageBitmap(b);
+      const h = Math.min(CAP_H * 0.42, bmp.height), w = bmp.width * h / bmp.height;
+      g.drawImage(bmp, 14, CAP_H - h - 14, w, h);
+    }
+    g.font = '12px Arial'; g.fillStyle = 'rgba(255,255,255,.85)'; g.textAlign = 'right'; g.fillText('Imagen: Esri, Maxar, Earthstar Geographics', CAP_W - 10, CAP_H - 10); g.textAlign = 'left';
+    const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.9));
+    return { blob, okT, malT };
+  }
+  $('btnCapAuto').addEventListener('click', async () => {
+    const kmz = estado.kmzModificado || estado.kmzGenerado;
+    if (!kmz) { alert('Carga primero el KMZ modificado (o usa el recién generado).'); resaltar('dropKmz'); return; }
+    const b = $('btnCapAuto'); b.disabled = true; b.textContent = 'Generando captura…';
+    try {
+      const r = await capturaAutomatica(kmz);
+      estado.capAuto = r.blob;
+      const url = URL.createObjectURL(r.blob);
+      $('capAuto').innerHTML = `<div class="res"><img src="${url}" alt="Captura automática" style="max-width:100%;border:1px solid var(--gris-3);border-radius:6px">`
+        + (r.malT ? `<div class="t-aviso">${r.okT ? 'No cargó parte de la vista de satélite' : 'No se pudo cargar la vista de satélite (¿sin conexión?): sale sobre fondo liso'}.</div>` : '')
+        + `<div class="acciones"><button class="peq" id="btnUsarCapAuto">Usar esta captura</button><button class="sec peq" id="btnBajarCapAuto">Descargar</button></div></div>`;
+    } catch (e) { $('capAuto').innerHTML = `<div class="err-box">${esc(e.message)}</div>`; }
+    finally { b.disabled = false; b.textContent = 'Generar captura automática'; }
+  });
+  $('capAuto').addEventListener('click', async e => {
+    if (!estado.capAuto) return;
+    const ct = (estado.informe && estado.informe.centro) || (() => { try { return modeloDesdeTablas().ct; } catch (er) { return ''; } })();
+    if (e.target.id === 'btnBajarCapAuto') descargar(estado.capAuto, `ANEXO I - ${ct}.jpg`);
+    if (e.target.id === 'btnUsarCapAuto') {
+      const f = new File([estado.capAuto], `ANEXO I - ${ct}.jpg`, { type: 'image/jpeg' });
+      await usarCaptura(f);
+      e.target.textContent = '✔ Usada como captura';
+    }
+  });
 
   // ───────── leyenda (única imagen propia permitida) ─────────
   function leyendaPNG(filas) {
@@ -1061,6 +1169,9 @@
   // captura del ANEXO I
   zonaDrop($('dropCaptura'), $('fCaptura'), async files => {
     const f = files.find(x => /^image\//.test(x.type) || /\.(jpe?g|png|webp|bmp)$/i.test(x.name)); if (!f) return;
+    await usarCaptura(f);
+  });
+  async function usarCaptura(f) {
     try {
       const bmp = await createImageBitmap(f);
       const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
@@ -1074,7 +1185,7 @@
       let ctc = estado.informe && estado.informe.centro; if (!ctc) try { ctc = modeloDesdeTablas().ct; } catch (e) {}
       if (ctc) marcarPaso('captura', ctc);
     } catch (e) { alert('No se pudo leer esa imagen.'); }
-  });
+  }
   $('btnQuitarCaptura').addEventListener('click', () => { estado.captura = null; $('p3CapPrev').hidden = true; $('btnQuitarCaptura').hidden = true; });
   const dataURLBytes = u => Uint8Array.from(atob(u.split(',')[1]), c => c.charCodeAt(0));
   async function generarWord() {
