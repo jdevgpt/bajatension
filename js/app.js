@@ -454,7 +454,9 @@
 
   // ───────── Captura automática del ANEXO I (KMZ sobre satélite) ─────────
   // Teselas de satélite de Esri World Imagery (requieren conexión); si no cargan, se dibuja sobre fondo liso.
-  const CAP_W = 1600, CAP_H = 950;
+  // Imita la captura de Google Earth: 1579x936, chinchetas, etiquetas blancas con borde negro,
+  // líneas de 2 px, leyenda arriba a la derecha (como el ScreenOverlay del KMZ), norte y escala abajo a la derecha.
+  const CAP_W = 1579, CAP_H = 936;
   async function capturaAutomatica(kmzObj) {
     const { kml, zip } = await leerKmz(kmzObj);
     const kd = C.parseKml(kml);
@@ -462,76 +464,154 @@
     if (!pts.length) throw new Error('El KMZ no tiene nada que dibujar.');
     const W = (lat, lon, z) => { const n = 256 * Math.pow(2, z), s = Math.sin(lat * Math.PI / 180); return { x: (lon + 180) / 360 * n, y: (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n }; };
     const lat0 = Math.min(...pts.map(p => p.lat)), lat1 = Math.max(...pts.map(p => p.lat)), lon0 = Math.min(...pts.map(p => p.lon)), lon1 = Math.max(...pts.map(p => p.lon));
-    const margen = 90;
-    let z = 19;
-    while (z > 3) { const a = W(lat1, lon0, z), b = W(lat0, lon1, z); if (b.x - a.x <= CAP_W - 2 * margen && b.y - a.y <= CAP_H - 2 * margen) break; z--; }
-    const c0 = W((lat0 + lat1) / 2, (lon0 + lon1) / 2, z);
-    const ox = c0.x - CAP_W / 2, oy = c0.y - CAP_H / 2;
-    const P = p => { const w = W(p.lat, p.lon, z); return { x: w.x - ox, y: w.y - oy }; };
+    // la leyenda va arriba a la derecha: la red se encaja en el hueco que queda a su izquierda si no cabe al lado
+    const ley = zip && (zip.file('files/leyenda.png') || zip.file(/leyenda\.png$/i)[0]);
+    const bmpLey = ley ? await createImageBitmap(await ley.async('blob')) : null;
+    const reservaX = bmpLey ? bmpLey.width + 30 : 0;
+    const anchoUtil = CAP_W - reservaX;
+    // zoom continuo: la red ocupa como mucho el 86 % del hueco y el 80 % del alto, sin acercarse más que Google Earth en centros pequeños
+    const a0 = W(lat1, lon0, 0), b0 = W(lat0, lon1, 0);
+    const dx = Math.max(b0.x - a0.x, 1e-9), dy = Math.max(b0.y - a0.y, 1e-9);
+    const zf = Math.max(3, Math.min(19.2, Math.log2(Math.min(anchoUtil * 0.86 / dx, CAP_H * 0.8 / dy))));
+    const zt = Math.min(19, Math.ceil(zf)), f = Math.pow(2, zf - zt), ts = 256 * f;
+    const c0 = W((lat0 + lat1) / 2, (lon0 + lon1) / 2, zf);
+    const anchoRed = dx * Math.pow(2, zf);
+    // si la red cabe centrada sin meterse bajo la leyenda, se centra; si no, se centra en el hueco de la izquierda
+    const cx = (CAP_W / 2 + anchoRed / 2 + 30 <= anchoUtil) ? CAP_W / 2 : anchoUtil / 2;
+    const ox = c0.x - cx, oy = c0.y - CAP_H / 2 + 10;
+    const P = p => { const w = W(p.lat, p.lon, zf); return { x: w.x - ox, y: w.y - oy }; };
     const cv = document.createElement('canvas'); cv.width = CAP_W; cv.height = CAP_H;
     const g = cv.getContext('2d'); g.fillStyle = '#3b4a3f'; g.fillRect(0, 0, CAP_W, CAP_H);
     // teselas
     let okT = 0, malT = 0;
-    const tx0 = Math.floor(ox / 256), ty0 = Math.floor(oy / 256), tx1 = Math.floor((ox + CAP_W) / 256), ty1 = Math.floor((oy + CAP_H) / 256);
+    const tx0 = Math.floor(ox / ts), ty0 = Math.floor(oy / ts), tx1 = Math.floor((ox + CAP_W) / ts), ty1 = Math.floor((oy + CAP_H) / ts);
     const cargas = [];
     for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) {
       cargas.push(new Promise(res => {
         const img = new Image(); img.crossOrigin = 'anonymous';
         const t = setTimeout(() => { malT++; res(); }, 12000);
-        img.onload = () => { clearTimeout(t); g.drawImage(img, tx * 256 - ox, ty * 256 - oy, 256, 256); okT++; res(); };
+        img.onload = () => { clearTimeout(t); g.drawImage(img, Math.floor(tx * ts - ox), Math.floor(ty * ts - oy), Math.ceil(ts) + 1, Math.ceil(ts) + 1); okT++; res(); };
         img.onerror = () => { clearTimeout(t); malT++; res(); };
-        img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${ty}/${tx}`;
+        img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zt}/${ty}/${tx}`;
       }));
     }
     await Promise.all(cargas);
-    // líneas
+    // líneas: 2 px con el color del KML, como en Google Earth
     const kmlColor = c => c && c.length === 8 ? `rgba(${parseInt(c.slice(6, 8), 16)},${parseInt(c.slice(4, 6), 16)},${parseInt(c.slice(2, 4), 16)},${(parseInt(c.slice(0, 2), 16) / 255).toFixed(2)})` : null;
-    const pal = ['#ff3b30', '#0a84ff', '#30d158', '#ffd60a', '#bf5af2', '#ff9f0a', '#64d2ff', '#ff375f'];
+    const pal = ['#ff0000', '#0000ff', '#00b000', '#ffff00', '#bf5af2', '#ff9f0a', '#64d2ff', '#ff375f'];
     const salIdx = {}; let k = 0;
+    g.lineCap = 'round'; g.lineJoin = 'round';
     kd.lineas.forEach(l => {
       const ps = (l.pts || [l.ini, l.fin]).map(P);
-      const col = kmlColor(l.color) || pal[(salIdx[l.sub] != null ? salIdx[l.sub] : (salIdx[l.sub] = k++)) % pal.length];
-      g.lineCap = 'round'; g.lineJoin = 'round';
-      g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 6; g.beginPath(); ps.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.stroke();
-      g.strokeStyle = col; g.lineWidth = 3.5; g.beginPath(); ps.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.stroke();
+      g.strokeStyle = kmlColor(l.color) || pal[(salIdx[l.sub] != null ? salIdx[l.sub] : (salIdx[l.sub] = k++)) % pal.length];
+      g.lineWidth = 2.2; g.beginPath(); ps.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.stroke();
     });
-    // puntos: apoyos, PT, CGP y defectos
-    const etiqueta = (txt, p, color) => { g.font = 'bold 15px Arial'; g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,.85)'; g.strokeText(txt, p.x + 9, p.y - 8); g.fillStyle = color || '#fff'; g.fillText(txt, p.x + 9, p.y - 8); };
-    // mismos símbolos que la leyenda del KMZ: apoyo amarillo, apoyo con CGP verde, CGP punto verde oscuro, defecto bandera roja, ZOBX rombo rojo
-    const cgps = kd.puntos.filter(p => p.carpeta === 'CGP_CPM');
-    const pin = (p, color) => {
-      g.beginPath(); g.moveTo(p.x, p.y); g.bezierCurveTo(p.x - 9, p.y - 12, p.x - 8, p.y - 24, p.x, p.y - 24); g.bezierCurveTo(p.x + 8, p.y - 24, p.x + 9, p.y - 12, p.x, p.y);
-      g.fillStyle = color; g.fill(); g.lineWidth = 1.5; g.strokeStyle = 'rgba(0,0,0,.7)'; g.stroke();
-      g.beginPath(); g.arc(p.x, p.y - 16, 3, 0, 2 * Math.PI); g.fillStyle = 'rgba(0,0,0,.35)'; g.fill();
+    // iconos de Google Earth dibujados a mano (los de Google no se pueden pintar en el canvas)
+    const sombra = (fn) => { g.save(); g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 3; g.shadowOffsetX = 1; g.shadowOffsetY = 1; fn(); g.restore(); };
+    const aclarar = (hex, k2) => { const n = parseInt(hex.slice(1), 16); const m = v => Math.round(v + (255 - v) * k2); return `rgb(${m(n >> 16)},${m((n >> 8) & 255)},${m(n & 255)})`; };
+    const oscurecer = (hex, k2) => { const n = parseInt(hex.slice(1), 16); const m = v => Math.round(v * (1 - k2)); return `rgb(${m(n >> 16)},${m((n >> 8) & 255)},${m(n & 255)})`; };
+    // chincheta inclinada: la punta en el punto, la cabeza arriba a la derecha (≈ 22x30 px)
+    const chincheta = (p, col) => {
+      g.save(); g.translate(p.x, p.y); g.rotate(Math.PI / 6);
+      g.strokeStyle = '#3a3a3a'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -11); g.stroke();
+      sombra(() => {
+        g.fillStyle = col; g.strokeStyle = oscurecer(col, .35); g.lineWidth = 1;
+        g.beginPath(); g.ellipse(0, -12, 9, 3.2, 0, 0, 2 * Math.PI); g.fill(); g.stroke();           // base
+        g.beginPath(); g.moveTo(-3.6, -13); g.lineTo(-4.4, -23); g.lineTo(4.4, -23); g.lineTo(3.6, -13); g.closePath(); g.fill(); g.stroke(); // vástago
+        g.beginPath(); g.moveTo(-8, -23); g.lineTo(-8, -27); g.ellipse(0, -27, 8, 2.8, 0, Math.PI, 0); g.lineTo(8, -23); g.ellipse(0, -23, 8, 2.8, 0, 0, Math.PI); g.closePath(); g.fill(); g.stroke(); // cabeza
+      });
+      g.fillStyle = aclarar(col, .45); g.beginPath(); g.ellipse(0, -27, 6, 1.8, 0, 0, 2 * Math.PI); g.fill();
+      g.fillStyle = 'rgba(255,255,255,.45)'; g.fillRect(-2.6, -22, 1.6, 8);
+      g.restore();
+      return { x: p.x - 4, y: p.y - 30, w: 24, h: 31 };
     };
-    kd.puntos.forEach(pt => {
-      const p = P(pt);
-      if (pt.carpeta === 'ZOBX') {
-        g.fillStyle = '#e8211a'; g.strokeStyle = '#fff'; g.lineWidth = 1.5;
-        g.beginPath(); g.moveTo(p.x + 14, p.y - 18); g.lineTo(p.x + 21, p.y - 10); g.lineTo(p.x + 14, p.y - 2); g.lineTo(p.x + 7, p.y - 10); g.closePath(); g.fill(); g.stroke();
-      } else if (pt.carpeta === 'DEFECTOS') {
-        g.strokeStyle = '#222'; g.lineWidth = 2; g.beginPath(); g.moveTo(p.x - 12, p.y); g.lineTo(p.x - 12, p.y - 22); g.stroke();
-        g.fillStyle = '#e8211a'; g.beginPath(); g.moveTo(p.x - 12, p.y - 22); g.lineTo(p.x, p.y - 17); g.lineTo(p.x - 12, p.y - 12); g.closePath(); g.fill();
-      } else if (pt.carpeta === 'CGP_CPM') {
-        g.beginPath(); g.arc(p.x, p.y, 5, 0, 2 * Math.PI); g.fillStyle = '#0b5d1e'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.stroke();
-      } else {
+    const circuloCGP = p => {
+      sombra(() => { g.beginPath(); g.arc(p.x, p.y, 7.5, 0, 2 * Math.PI); g.fillStyle = '#111'; g.fill(); });
+      g.beginPath(); g.arc(p.x, p.y, 5.6, 0, 2 * Math.PI); g.fillStyle = '#0b7d0b'; g.fill();
+      g.beginPath(); g.arc(p.x, p.y, 3, 0, 2 * Math.PI); g.fillStyle = '#004d00'; g.fill();
+      return { x: p.x - 8, y: p.y - 8, w: 16, h: 16 };
+    };
+    const bandera = p => {
+      g.strokeStyle = '#eee'; g.lineWidth = 2; g.beginPath(); g.moveTo(p.x - 9, p.y); g.lineTo(p.x - 9, p.y - 22); g.stroke();
+      sombra(() => { g.fillStyle = '#ff1010'; g.beginPath(); g.moveTo(p.x - 8, p.y - 22); g.lineTo(p.x + 9, p.y - 18); g.lineTo(p.x + 7, p.y - 11); g.lineTo(p.x - 8, p.y - 13); g.closePath(); g.fill(); });
+      return { x: p.x - 10, y: p.y - 23, w: 20, h: 23 };
+    };
+    const gota = (p, col) => { // icono «paddle» con rombo (ZOBX rojo, ZOBX_Q91X azul)
+      sombra(() => {
+        g.fillStyle = col; g.strokeStyle = oscurecer(col, .4); g.lineWidth = 1;
+        g.beginPath(); g.moveTo(p.x, p.y); g.bezierCurveTo(p.x - 4, p.y - 8, p.x - 10, p.y - 13, p.x - 10, p.y - 21); g.arc(p.x, p.y - 21, 10, Math.PI, 0); g.bezierCurveTo(p.x + 10, p.y - 13, p.x + 4, p.y - 8, p.x, p.y); g.closePath(); g.fill(); g.stroke();
+      });
+      g.fillStyle = '#fff'; g.beginPath(); g.moveTo(p.x, p.y - 27); g.lineTo(p.x + 5, p.y - 21); g.lineTo(p.x, p.y - 15); g.lineTo(p.x - 5, p.y - 21); g.closePath(); g.fill();
+      return { x: p.x - 10, y: p.y - 31, w: 20, h: 31 };
+    };
+    const cuadrado = (p, col) => { sombra(() => { g.fillStyle = col; g.fillRect(p.x - 7, p.y - 7, 14, 14); }); g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1; g.strokeRect(p.x - 6.5, p.y - 6.5, 13, 13); return { x: p.x - 7, y: p.y - 7, w: 14, h: 14 }; };
+    // orden de pintado como en Google Earth: chinchetas, luego CGP (encima de la punta), luego defectos
+    const cgps = kd.puntos.filter(p => p.carpeta === 'CGP_CPM');
+    const capa = pt => pt.carpeta === 'APOYOS' || !pt.carpeta ? 0 : pt.carpeta === 'CGP_CPM' ? 1 : 2;
+    const etiquetas = [], ocupado = [];
+    [...kd.puntos].sort((a, b) => capa(a) - capa(b) || b.lat - a.lat).forEach(pt => {
+      const p = P(pt); let r;
+      if (pt.carpeta === 'ZOBX') r = gota(p, /Q91X/i.test(pt.name) ? '#2a6af0' : '#f0373a');
+      else if (pt.carpeta === 'DEFECTOS') r = bandera(p);
+      else if (pt.carpeta === 'CGP_CPM') r = circuloCGP(p);
+      else {
         const esPT = /^(PT|CT)/i.test(pt.name) || /\d000000$/.test(pt.name);
-        const conCgp = cgps.some(c => C.haversine(c, pt) < 3);
-        if (esPT) { g.fillStyle = '#e8211a'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.fillRect(p.x - 8, p.y - 8, 16, 16); g.strokeRect(p.x - 8, p.y - 8, 16, 16); }
-        else pin(p, conCgp ? '#25a244' : '#ffd400');
-        const n = esPT ? (pt.name.match(/^(PT|CT)/i) ? pt.name : 'PT ' + pt.name.replace(/000000$/, '')) : (/^\d{9,}$/.test(pt.name) ? String(+pt.name.slice(-2)) : pt.name);
-        etiqueta(n, { x: p.x + 2, y: p.y - (esPT ? 4 : 14) }, esPT ? '#ffd60a' : '#fff');
+        if (/gpal/i.test(pt.estilo || '') && !esPT) r = cuadrado(p, '#1030ff');
+        else if (/post/i.test(pt.estilo || '') && !esPT) r = chincheta(p, '#7fc8f8');
+        else r = chincheta(p, esPT ? '#f25a5a' : cgps.some(c => C.haversine(c, pt) < 3) ? '#29d629' : '#ffe81a');
       }
+      ocupado.push(r);
+      etiquetas.push({ txt: pt.name, p, r });
     });
-    // leyenda del KMZ (esquina inferior izquierda) y atribución
-    const ley = zip && (zip.file('files/leyenda.png') || zip.file(/leyenda\.png$/i)[0]);
-    if (ley) {
-      const b = await ley.async('blob'); const bmp = await createImageBitmap(b);
-      const h = Math.min(CAP_H * 0.42, bmp.height), w = bmp.width * h / bmp.height;
-      g.drawImage(bmp, 14, CAP_H - h - 14, w, h);
-    }
-    g.font = '12px Arial'; g.fillStyle = 'rgba(255,255,255,.85)'; g.textAlign = 'right'; g.fillText('Imagen: Esri, Maxar, Earthstar Geographics', CAP_W - 10, CAP_H - 10); g.textAlign = 'left';
-    const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.9));
+    // etiquetas: texto blanco con borde negro; a la derecha del icono y, si choca, debajo, a la izquierda o encima
+    g.font = '17px Arial, Helvetica, sans-serif'; g.textBaseline = 'middle';
+    const solape = a => ocupado.reduce((t, b) => t + Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)), 0);
+    etiquetas.forEach(e => {
+      const w = g.measureText(e.txt).width, h = 17, r = e.r, cy = r.y + r.h / 2;
+      const ops = [
+        { x: r.x + r.w + 1, y: cy - h / 2 },            // derecha
+        { x: e.p.x - w / 2, y: r.y + r.h + 1 },          // debajo
+        { x: r.x - w - 2, y: cy - h / 2 },               // izquierda
+        { x: e.p.x - w / 2, y: r.y - h - 1 },            // encima
+        { x: r.x + r.w + 1, y: r.y + r.h },              // abajo a la derecha
+        { x: r.x - w - 2, y: r.y + r.h },                // abajo a la izquierda
+        { x: r.x + r.w + 1, y: r.y - h },                // arriba a la derecha
+        { x: r.x - w - 2, y: r.y - h },                  // arriba a la izquierda
+        { x: e.p.x - w / 2, y: r.y + r.h + h + 2 },      // más abajo
+        { x: e.p.x - w / 2, y: r.y - 2 * h - 2 },        // más arriba
+      ].filter(c => c.x >= 2 && c.x + w <= CAP_W - 2 && c.y >= 2 && c.y + h <= CAP_H - 2);
+      let o = ops.find(c => !solape({ x: c.x, y: c.y, w, h }));
+      if (!o) o = ops.reduce((m, c) => { const v = solape({ x: c.x, y: c.y, w, h }); return !m || v < m.v ? { c, v } : m; }, null)?.c || { x: r.x + r.w + 1, y: cy - h / 2 };
+      ocupado.push({ x: o.x, y: o.y, w, h });
+      e.pos = o;
+    });
+    etiquetas.forEach(e => {
+      g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.9)'; g.lineJoin = 'round'; g.strokeText(e.txt, e.pos.x, e.pos.y + 9);
+      g.fillStyle = '#fff'; g.fillText(e.txt, e.pos.x, e.pos.y + 9);
+    });
+    g.textBaseline = 'alphabetic';
+    // leyenda del KMZ, en el sitio del ScreenOverlay (arriba a la derecha) y a su tamaño
+    if (bmpLey) g.drawImage(bmpLey, Math.round(CAP_W * 0.99 - bmpLey.width), Math.round(CAP_H * 0.02), bmpLey.width, bmpLey.height);
+    // escala abajo a la derecha (como Google Earth)
+    const mpp = 156543.03392 * Math.cos(((lat0 + lat1) / 2) * Math.PI / 180) / Math.pow(2, zf);
+    const objetivo = 220 * mpp, base = Math.pow(10, Math.floor(Math.log10(objetivo)));
+    const metros = [1, 2, 2.5, 5, 10].map(v => v * base).filter(v => v <= objetivo).pop() || base;
+    const lw = metros / mpp, sx1 = CAP_W - 14, sx0 = sx1 - lw, sy = CAP_H - 12;
+    g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(sx0, sy - 18, lw, 18);
+    g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.strokeRect(sx0 + .5, sy - 18, lw - 1, 18);
+    g.font = '15px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.fillStyle = '#fff';
+    g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.6)';
+    const tEsc = (metros >= 1000 ? (metros / 1000).toLocaleString('es-ES') + ' km' : metros.toLocaleString('es-ES') + ' m');
+    g.strokeText(tEsc, sx0 + lw / 2, sy - 4); g.fillText(tEsc, sx0 + lw / 2, sy - 4);
+    // norte
+    const nx = CAP_W - 38, ny = CAP_H - 62;
+    g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.6)'; g.fillStyle = '#fff';
+    g.beginPath(); g.moveTo(nx, ny - 26); g.lineTo(nx + 5, ny - 10); g.lineTo(nx - 5, ny - 10); g.closePath(); g.stroke(); g.fill();
+    g.font = 'bold 20px "Times New Roman", serif'; g.strokeText('N', nx, ny + 10); g.fillText('N', nx, ny + 10);
+    // atribución abajo a la izquierda
+    g.font = '11px Arial, Helvetica, sans-serif'; g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 2.5; g.strokeStyle = 'rgba(0,0,0,.5)';
+    g.strokeText('Imagen: Esri, Maxar, Earthstar Geographics', 8, CAP_H - 8); g.fillText('Imagen: Esri, Maxar, Earthstar Geographics', 8, CAP_H - 8);
+    const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
     return { blob, okT, malT };
   }
   $('btnCapAuto').addEventListener('click', async () => {

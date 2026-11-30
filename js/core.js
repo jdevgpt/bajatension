@@ -811,7 +811,7 @@
       const desc = dm ? textoDe(dm[1]) : '';
       const pc = body.match(/<Point>[\s\S]*?<coordinates>([\s\S]*?)<\/coordinates>/);
       const lc = body.match(/<LineString>[\s\S]*?<coordinates>([\s\S]*?)<\/coordinates>/);
-      if (pc) { const p = num(pc[1])[0]; if (p) puntos.push({ carpeta, id: idm ? idm[1] : '', name, lat: p[1], lon: p[0], desc, imgs: imgsPopup(desc) }); }
+      if (pc) { const p = num(pc[1])[0]; if (p) puntos.push({ carpeta, id: idm ? idm[1] : '', name, lat: p[1], lon: p[0], desc, imgs: imgsPopup(desc), estilo: ((body.match(/<styleUrl>#?([^<]+)<\/styleUrl>/) || [])[1] || '').trim() }); }
       else if (lc) {
         const ps = num(lc[1]);
         if (ps.length >= 2) {
