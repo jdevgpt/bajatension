@@ -174,6 +174,11 @@
   .dos{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:640px){.dos{grid-template-columns:1fr}}
   .alerta ul.av li{background:var(--superficie);border-color:var(--aviso-borde)}
   .cuenta{display:inline-block;min-width:22px;padding:0 7px;margin-left:4px;border-radius:11px;background:var(--aviso-barra);color:#1d1600;font-size:12px;font-weight:700;text-align:center;line-height:20px}
+  .modal-fondo{position:fixed;inset:0;background:rgba(10,18,28,.55);display:grid;place-items:center;z-index:50;padding:16px}
+  .modal{background:var(--superficie);color:var(--texto);border:1px solid var(--borde);border-top:5px solid var(--aviso-barra);border-radius:12px;max-width:480px;width:100%;padding:20px 22px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+  .modal-tit{font-size:18px;font-weight:700;margin-bottom:10px}
+  .modal-txt{font-size:15px;line-height:1.55;color:var(--texto-2)}
+  .modal .acciones{justify-content:flex-end}
   .img-borde{border:1px solid var(--borde);border-radius:6px}
   .sel-fila td{background:var(--primario-suave)!important}
 </style>

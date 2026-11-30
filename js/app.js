@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.22.1';
+  const APP_VERSION = '1.22.2';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -449,7 +449,7 @@
         const n = comprobar();
         if (n) { saltados.push(`${c.ct}: ${n} grupo${n === 1 ? '' : 's'} de avisos en la comprobación`); continue; }
         window.confirm = () => true;
-        try { await generarKmz(); } finally { window.confirm = confirmOrig; }
+        try { await generarKmz(true); } finally { window.confirm = confirmOrig; }
         if (estado.kmzGenerado) hechos.push(c.ct); else saltados.push(`${c.ct}: no se pudo generar (mira el resultado del paso 1)`);
         await new Promise(r => setTimeout(r, 600));
       }
@@ -729,6 +729,20 @@
     if (!estado.fotos.length || estado.fotosMarcadas) return;
     if (marcarPaso('fotos')) estado.fotosMarcadas = true;
   }
+  // Ventana de pregunta propia: el botón principal es el seguro, y Enter o Escape no hacen la acción arriesgada
+  function preguntar(titulo, html, botones) {
+    return new Promise(res => {
+      const fondo = document.createElement('div'); fondo.className = 'modal-fondo';
+      fondo.innerHTML = `<div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="mTit"><div class="modal-tit" id="mTit">⚠ ${esc(titulo)}</div><div class="modal-txt">${html}</div><div class="acciones">${botones.map((b, i) => `<button data-i="${i}" class="${b.sec ? 'sec' : ''}">${esc(b.t)}</button>`).join('')}</div></div>`;
+      const fin = v => { document.removeEventListener('keydown', tecla, true); fondo.remove(); res(v); };
+      const seguro = (botones.find(b => b.principal) || botones[0]).v;
+      const tecla = e => { if (e.key === 'Escape') { e.preventDefault(); fin(seguro); } };
+      fondo.addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b) fin(botones[+b.dataset.i].v); });
+      document.addEventListener('keydown', tecla, true);
+      document.body.appendChild(fondo);
+      const p = fondo.querySelector(`button[data-i="${Math.max(0, botones.findIndex(b => b.principal))}"]`); if (p) p.focus();
+    });
+  }
   function resaltar(id) {
     const el = $(id); el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 2500);
@@ -768,9 +782,20 @@
 
   // ───────── PASO 1: KMZ ─────────
   $('btnKmz').addEventListener('click', () => generarKmz());
-  async function generarKmz() {
-    if (!estado.fotos.length && !confirm('No has cargado el ZIP de fotos de posiciones.\n\n¿Generar el KMZ sin fotos?\n\nAceptar: generar sin fotos · Cancelar: volver para cargarlas')) { resaltar('dropFotos'); return; }
-    if (estado.fotos.length && C.splitTable($('txtDef').value).length && !estado.fotos.some(f => f.origen === 'def') && !confirm('Hay tabla de defectos pero no has cargado el ZIP de fotos de defectos.\n\n¿Seguir sin las fotos de los defectos?\n\nAceptar: seguir · Cancelar: volver para cargarlo')) { resaltar('dropFotosDef'); return; }
+  async function generarKmz(auto) {
+    auto = auto === true; // desde el lote no se pregunta (el lote ya salta los centros sin fotos)
+    if (!auto && !estado.fotos.length) {
+      const r = await preguntar('No hay fotos cargadas',
+        'No has subido el ZIP de fotos de posiciones, o se han quitado al recargar la página (las fotos no se guardan en el navegador).<br><br>Si generas el KMZ ahora, saldrá <b>sin ninguna foto</b>.',
+        [{ v: 'cargar', t: 'Cargar las fotos', principal: true }, { v: 'sin', t: 'Generar sin fotos', sec: true }]);
+      if (r !== 'sin') { resaltar('dropFotos'); return; }
+    }
+    if (!auto && estado.fotos.length && C.splitTable($('txtDef').value).length && !estado.fotos.some(f => f.origen === 'def')) {
+      const r = await preguntar('Faltan las fotos de los defectos',
+        'Hay tabla de defectos pero no has subido el ZIP de fotos de <b>defectos</b>. Los defectos saldrán en el KMZ sin su foto.',
+        [{ v: 'cargar', t: 'Cargar el ZIP de defectos', principal: true }, { v: 'sin', t: 'Seguir sin ellas', sec: true }]);
+      if (r !== 'sin') { resaltar('dropFotosDef'); return; }
+    }
     const nAv = comprobar();
     if (nAv && !confirm('La comprobación ha encontrado cosas que revisar (las tienes encima del botón: apoyos sin INICIO, FIN o SECCIÓN, numeración, observaciones de apoyos compartidos o fotos).\n\n¿Generar el KMZ igualmente?\n\nAceptar: generar · Cancelar: revisarlo antes')) { resaltar('comprobacion'); return; }
     const btn = $('btnKmz'); btn.disabled = true; btn.textContent = 'Generando…';
@@ -1198,7 +1223,8 @@
     const fotosTxt = ph ? ` (${ph.asociadas} de ${ph.total} fotos asociadas)` : '';
     zona.innerHTML = quit + anad + (mal.length
       ? `<div class="alerta"><div class="al-tit">Comprobación antes de generar el KMZ${fotosTxt}: ${mal.length} punto${mal.length === 1 ? '' : 's'} que revisar</div>` + mal.map(([t, l]) => `<details${l.length <= 8 ? ' open' : ''}><summary>${t} <span class="cuenta">${l.length}</span></summary>${listaAvisos(l, '')}</details>`).join('') + '</div>'
-      : `<div class="ok-box">Comprobación: numeración, INICIO, FIN y SECCIÓN completos, sin observaciones de apoyos compartidos${ph ? `; las ${ph.total} fotos encajan y todos los apoyos, defectos y CGP/CPM tienen foto` : ''}.</div>` + (estado.fotos.length ? '' : '<div class="info">Carga los ZIP de fotos para comprobarlas también.</div>'));
+      : `<div class="ok-box">Comprobación: numeración, INICIO, FIN y SECCIÓN completos, sin observaciones de apoyos compartidos${ph ? `; las ${ph.total} fotos encajan y todos los apoyos, defectos y CGP/CPM tienen foto` : ''}.</div>` + '');
+    if (!estado.fotos.length && (C.splitTable($('txtMain').value).length)) zona.insertAdjacentHTML('beforeend', '<div class="alerta"><div class="al-tit">No hay fotos cargadas</div>Sube el ZIP de fotos de posiciones (y el de defectos si hay). Si has recargado la página, hay que volver a subirlos: las fotos no se guardan en el navegador.</div>');
     return mal.length;
   }
   function comprobarLuego() { clearTimeout(estado.tComp2); estado.tComp2 = setTimeout(comprobar, 400); }
