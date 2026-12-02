@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.26.0';
+  const APP_VERSION = '1.27.0';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1374,18 +1374,20 @@
     ops.push('<option value="__otra">Otra…</option>');
     return `<select ${attrs}>${ops.join('')}</select>`;
   }
-  // Selectores de una fila: la 1ª es la de su salida; luego las de tramos compartidos y las que se añadan con «+ sección»
-  function celdaSecciones(f, n) {
+  // Celda de un apoyo: una línea por salida (la suya y las que pasan por él), cada una con su sección.
+  // En una salida solo hay una sección; varias secciones en un apoyo = varias salidas.
+  function celdaSecciones(f) {
     const partes = trim(f.r.seccion).split(/\s*\/\s*/);
-    const total = Math.max(n || 0, partes.filter(Boolean).length, 1 + f.compartidas.length, 1);
-    let h = '';
-    for (let i = 0; i < total; i++) {
-      const etiqueta = i === 0 ? '' : (f.compartidas[i - 1] ? `Compartido con ${C.salName(f.compartidas[i - 1].salida)}` : `Sección ${i + 1}`);
-      const quitar = i > 0 && !f.compartidas[i - 1] ? '<button type="button" class="sec peq sx" title="Quitar esta sección">×</button>'
-        : i > 0 ? `<button type="button" class="sec peq sxsal" data-sal="${f.compartidas[i - 1].salida}" title="Quitar esta salida del tramo">×</button>` : '';
-      h += i === 0 ? `<div class="comp" style="margin-top:0">${selectorSeccion(partes[0] || '', 'data-p="0"')}<button type="button" class="sec peq smas">+ sección</button><button type="button" class="sec peq ssal" title="Otra salida va también por el tramo que llega a este apoyo (línea paralela)">+ salida</button><button type="button" class="sec peq scop" title="Copiar las secciones y salidas de este apoyo para pegarlas en otros">Copiar</button></div>`
-        : `<div class="comp">${etiqueta}: ${selectorSeccion(partes[i] || '', `data-p="${i}"`)}${quitar}</div>`;
-    }
+    let h = `<div class="comp" style="margin-top:0"><span class="slab">${chipSal(f.salida)}</span>${selectorSeccion(partes[0] || '', 'data-p="0"')}</div>`;
+    f.compartidas.forEach((c, i) => {
+      const como = c.via === 'llega' ? 'llega desde otro apoyo' : 'va por el mismo tramo';
+      h += `<div class="comp"><span class="slab" title="${como}">${chipSal(c.salida)}</span>${selectorSeccion(partes[i + 1] || '', `data-p="${i + 1}"`)}<button type="button" class="sec peq sxsal" data-sal="${c.salida}" data-via="${c.via}" title="Quitar la ${C.salName(c.salida)} de este apoyo">×</button><span class="info">${como}</span></div>`;
+    });
+    // secciones de más que no corresponden a ninguna salida (de tablas antiguas): se pueden quitar
+    (f.sobrantes || []).forEach((x, i) => {
+      h += `<div class="comp"><span class="slab info">sin salida</span>${selectorSeccion(x, `data-p="${1 + f.compartidas.length + i}"`)}<button type="button" class="sec peq sx" title="Quitar esta sección">×</button></div>`;
+    });
+    h += `<div class="comp"><button type="button" class="sec peq ssal" title="Otra salida pasa también por este apoyo">+ salida</button><button type="button" class="sec peq scop" title="Copiar las salidas y secciones de este apoyo para pegarlas en otros">Copiar</button></div>`;
     return h;
   }
   function pintarSecciones() {
@@ -1418,20 +1420,11 @@
       const ap = /^\d+$/.test(pre) ? +pre.slice(-2) : null, sa = /^\d+$/.test(pre) ? +pre.slice(-4, -2) : null;
       return `${inv[n.code] && ap != null ? `<b>${ap}</b>${sa !== n.salida ? ` <span class="info">(${C.salName(sa)})</span>` : ''}<br>` : ''}<span class="info">VK ${esc(vk)}</span>`;
     };
-    h += `<div class="scroll"><table class="tsec"><tr>${cl ? '<th></th>' : ''}<th>Apoyo</th>${hayAntes ? '<th title="Número de apoyo y VK que tenía antes de renumerar o de corregir el VK">Antes</th>' : ''}<th>Salida</th><th>Sección</th></tr>` + filas.map((f, i) => `<tr data-i="${i}">${cl ? `<td><input type="checkbox" class="spegar"${f.cuadro === cl.f.cuadro && f.salida === cl.f.salida && f.apoyo === cl.f.apoyo ? ' disabled' : ''}></td>` : ''}<td><b>${esc(f.apoyo)}</b> <span class="info">${esc(f.r.node.name)}</span></td>${hayAntes ? `<td>${antesDe(f.r.node)}</td>` : ''}<td>${varios ? 'C' + f.cuadro + ' ' : ''}${C.salName(f.salida)}</td><td>${celdaSecciones(f)}</td></tr>`).join('') + '</table></div>';
-    h += '<div class="info">Los cambios se escriben en la tabla de posiciones (columna SECCIÓN) y salen en el KMZ y en el ANEXO III. Con varias secciones en un apoyo la celda queda como «RZ95 / RZ50» (la de su salida primero).<br><b>+ salida</b>: otra salida va también por el tramo que llega a ese apoyo (circuito doble). Se dibuja su línea paralela en el KMZ, sus metros cuentan en el KMZ y en el ANEXO III, y aquí puedes ponerle su sección. Se anota en el recuadro «Recorrido de salidas…» de abajo.</div>';
+    h += `<div class="scroll"><table class="tsec"><tr>${cl ? '<th></th>' : ''}<th>Apoyo</th>${hayAntes ? '<th title="Número de apoyo y VK que tenía antes de renumerar o de corregir el VK">Antes</th>' : ''}<th>Salida</th><th>Sección</th></tr>` + filas.map((f, i) => `<tr data-i="${i}">${cl ? `<td><input type="checkbox" class="spegar"${f.cuadro === cl.f.cuadro && f.salida === cl.f.salida && f.apoyo === cl.f.apoyo ? ' disabled' : ''}></td>` : ''}<td><b>${esc(f.apoyo)}</b> <span class="info">${esc(f.r.node.name)}</span></td>${hayAntes ? `<td>${antesDe(f.r.node)}</td>` : ''}<td>${varios ? 'C' + f.cuadro + ' ' : ''}${C.salName(f.salida)}</td><td class="tdsec">${celdaSecciones(f)}</td></tr>`).join('') + '</table></div>';
+    h += '<div class="info">Cada salida que pasa por un apoyo lleva <b>una</b> sección; los cambios se escriben en la columna SECCIÓN de la tabla (la de su salida primero, luego las demás: «RZ95 / RZ50») y salen en el KMZ y en el ANEXO III.<br><b>+ salida</b>: otra salida pasa también por ese apoyo. Elige por dónde llega: <i>por el mismo tramo</i> (circuito doble, línea paralela) o <i>desde otro apoyo</i> (viene de otro sitio, por ejemplo cerrando un anillo: se dibuja ese tramo). Sus metros cuentan en el KMZ y en el ANEXO III. Con la × se quita la salida de ese apoyo, con su sección.</div>';
     zona.innerHTML = h;
   }
-  // Repinta la celda con una sección más, conservando lo elegido
-  function celdaSeccionesDesde(f, tr, n) {
-    const actual = [...tr.querySelectorAll('select')].map(s => s.value === '__otra' ? '' : s.value);
-    const falso = { r: { seccion: actual.join(' / ') }, compartidas: f.compartidas };
-    const html = celdaSecciones(falso, n);
-    // los huecos vacíos se respetan: se rellenan por posición
-    const tmp = document.createElement('td'); tmp.innerHTML = html;
-    [...tmp.querySelectorAll('select')].forEach((s, i) => { if (actual[i] !== undefined && [...s.options].some(o => o.value === actual[i])) s.value = actual[i]; });
-    return tmp.innerHTML;
-  }
+
 
 
   // ───────── Editor fácil de salidas que van por apoyos de otra ─────────
@@ -1445,11 +1438,12 @@
     if (m) return { tipo: 'junto', base: +m[1], desde: +m[2], hasta: +m[3], sal: +m[4] };
     m = L.match(new RegExp(`^(\\d+) ?- ?(\\d+) ${SAL_RE}$`));
     if (m) return { tipo: 'junto', base: null, desde: +m[1], hasta: +m[2], sal: +m[3] };
-    m = L.match(new RegExp(`^${SAL_RE} ?[:=]? ?((?:\\d+ ?[,;\\-–\\s] ?)+\\d+)$`));
-    if (m) return { tipo: 'rec', sal: +m[1], apoyos: m[2].split(/[^\d]+/).filter(Boolean).map(Number) };
+    const TOK = '\\d+(?: ?\\( ?SAL(?:IDA)? ?0*\\d+ ?\\))?';
+    m = L.match(new RegExp(`^${SAL_RE} ?[:=]? ?((?:${TOK} ?[,;\\-–\\s] ?)+${TOK})$`));
+    if (m) return { tipo: 'rec', sal: +m[1], apoyos: m[2].match(new RegExp(TOK, 'g')).map(x => { const k = x.match(/^(\d+)(?: ?\( ?SAL(?:IDA)? ?0*(\d+) ?\))?$/); return { n: +k[1], s: k[2] ? +k[2] : null }; }) };
     return null;
   }
-  const chipSal = n => { const h = C.salHex(n), v = parseInt(h.slice(1), 16), luz = (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255; return `<span class="sal" style="background:${h};color:${luz > 0.6 ? '#1d2733' : '#fff'}">${C.salName(n)}</span>`; };
+  function chipSal(n) { const h = C.salHex(n), v = parseInt(h.slice(1), 16), luz = (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255; return `<span class="sal" style="background:${h};color:${luz > 0.6 ? '#1d2733' : '#fff'}">${C.salName(n)}</span>`; }
   const nomAp = n => n === 0 ? 'PT' : String(n);
   function lineasComp() { return $('txtComp').value.split(/\r?\n/).filter(x => x.trim()); }
   function pintarComp() {
@@ -1463,7 +1457,7 @@
       const txt = !x ? `<code>${esc(l)}</code>`
         : x.tipo === 'toda' ? `${chipSal(x.sal)} va junto a la ${chipSal(x.base)} en <b>toda la salida</b>, de principio a fin`
         : x.tipo === 'junto' ? `${chipSal(x.sal)} va junto a ${x.base ? 'la ' + chipSal(x.base) : 'la red'} del apoyo <b>${nomAp(x.desde)}</b> al <b>${nomAp(x.hasta)}</b>`
-        : `${chipSal(x.sal)} pasa por los apoyos <b>${x.apoyos.map(nomAp).join(' → ')}</b>`;
+        : `${chipSal(x.sal)} pasa por los apoyos <b>${x.apoyos.map(a => nomAp(a.n) + (a.s ? ` <span class="info">(${C.salName(a.s)})</span>` : '')).join(' → ')}</b>`;
       return `<div class="comp-it${av.length ? ' mal' : ''}"><span class="txt">${txt}${av.length ? `<div class="info" style="color:var(--aviso)">${av.map(esc).join('<br>')}</div>` : ''}</span><button class="sec peq" data-quitar-comp="${i}">Quitar</button></div>`;
     }).join('') : '<div class="info" style="margin-bottom:6px">Ninguna por ahora.</div>';
     if (!m) { form.innerHTML = ''; estado.compFirma = ''; return; }
@@ -1562,26 +1556,36 @@
   }
   // Reescribe el recuadro de recorridos tramo a tramo («SAL01 3-4 SAL02»), quitando lo indicado y con los números que se pidan.
   //   quitar(c) → true para el compartido que se elimina · num(n) → número de apoyo que se escribe para el nodo n
-  function lineasTramoATramo(m, lineasIdx, quitar, num) {
+  function lineasTramoATramo(m, lineasIdx, quitar, num, quitarAd) {
     num = num || (n => n.esPT ? 0 : n.apoyo);
+    const numSal = (n, sal) => n.esPT || n.salida === sal ? String(num(n)) : `${num(n)}(${C.salName(n.salida)})`;
     const out = [];
     (m.compartidos || []).filter(c => lineasIdx.has(c.linea) && !(quitar && quitar(c))).forEach(c => {
       out.push(`${C.salName(c.tramo.salida)} ${num(c.tramo.a)}-${num(c.tramo.b)} ${C.salName(c.salida)}`);
     });
-    (m.adicionales || []).filter(a => lineasIdx.has(a.linea)).forEach(a => { out.push(`${C.salName(a.salida)}: ${num(a.a)}, ${num(a.b)}`); });
+    (m.adicionales || []).filter(a => lineasIdx.has(a.linea) && !(quitarAd && quitarAd(a))).forEach(a => { out.push(`${C.salName(a.salida)}: ${numSal(a.a, a.salida)}, ${numSal(a.b, a.salida)}`); });
     return out;
   }
   function quitarSalidaTramo(f, d) {
-    const m = estado.secc.m, t = tramoQueLlega(f); if (!t) return;
+    const m = estado.secc.m, t = tramoQueLlega(f), nodo = f.r.node;
     const ls = $('txtComp').value.split(/\r?\n/).filter(x => x.trim());
-    const afectadas = new Set((m.compartidos || []).filter(c => c.tramo === t && c.salida === d).map(c => c.linea));
+    const esComp = c => c.salida === d && c.tramo.row === f.r;
+    const esAd = a => a.salida === d && (a.a === nodo || a.b === nodo);
+    const afectadas = new Set((m.compartidos || []).filter(esComp).map(c => c.linea).concat((m.adicionales || []).filter(esAd).map(a => a.linea)));
     if (!afectadas.size) return;
-    // las líneas que marcaban ese tramo se sustituyen por sus tramos sueltos, sin el que se quita
+    // las líneas afectadas se sustituyen por sus tramos sueltos, sin el que se quita
     const nuevas = [];
     ls.forEach((l, i) => {
       if (!afectadas.has(i)) { nuevas.push(l); return; }
-      lineasTramoATramo(m, new Set([i]), c => c.tramo === t && c.salida === d).forEach(x => nuevas.push(x));
+      lineasTramoATramo(m, new Set([i]), esComp, null, esAd).forEach(x => nuevas.push(x));
     });
+    // su sección se va con ella (las de las otras salidas no se mueven de sitio)
+    const pos = f.compartidas.findIndex(c => c.salida === d);
+    if (pos >= 0) {
+      const mA = modeloDesdeTablas(), fA = C.filasSecciones(mA).find(x => x.cuadro === f.cuadro && x.salida === f.salida && String(x.apoyo) === String(f.apoyo));
+      const partes = fA ? trim(fA.r.seccion).split(/\s*\/\s*/) : [];
+      if (fA && partes.length > pos + 1) { partes.splice(pos + 1, 1); while (partes.length > 1 && !partes[partes.length - 1]) partes.pop(); const txt = C.editarTabla($('txtMain').value, mA, [{ r: fA.r, seccion: partes.join(' / ') }]); $('txtMain').value = txt; lsSet(LS.main, txt); }
+    }
     escribirComp(nuevas);
   }
   $('secciones').addEventListener('click', e => {
@@ -1591,13 +1595,34 @@
       // SAL01…SAL10 siempre disponibles (aunque no tengan apoyos propios) + las que haya por encima de 10
       const enTabla = estado.secc.filas.map(x => x.salida).concat(estado.secc.filas.flatMap(x => x.compartidas.map(c => c.salida)));
       const sals = [...new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].concat(enTabla))].filter(x => x !== f.salida && !f.compartidas.some(c => c.salida === x)).sort((a, b) => a - b);
-      const sel = document.createElement('select'); sel.className = 'ssel';
-      sel.innerHTML = '<option value="">¿Qué salida?</option>' + sals.map(x => `<option value="${x}">${C.salName(x)}</option>`).join('') + '<option value="__n">Otra…</option>';
-      e.target.replaceWith(sel); sel.focus();
-      sel.addEventListener('change', () => {
-        let d = sel.value; if (!d) return;
-        if (d === '__n') { d = prompt('Salida (por ejemplo SAL12 o 12):', ''); const mm = String(d || '').toUpperCase().match(/^\s*(?:SAL(?:IDA)?\s*)?0*(\d+)\s*$/); if (!mm) { pintarSecciones(); return; } d = mm[1]; }
-        anadirSalidaTramo(f, +d);
+      const t = tramoQueLlega(f), m = estado.secc.m;
+      const repetido = n => m.nodes.filter(x => !x.esPT && x.apoyo === n.apoyo).length > 1;
+      const otros = m.nodes.filter(n => n !== f.r.node && (n.esPT || n.row)).sort((a, b) => (a.esPT ? -1 : b.esPT ? 1 : a.salida - b.salida || a.apoyo - b.apoyo));
+      const div = document.createElement('div'); div.className = 'snueva';
+      div.innerHTML = `<label>Salida<select class="ssel sn-sal"><option value="">—</option>${sals.map(x => `<option value="${x}">${C.salName(x)}</option>`).join('')}<option value="__n">Otra…</option></select></label>
+        <label>¿Por dónde llega a este apoyo?<select class="ssel sn-via">${t ? `<option value="tramo">por el mismo tramo, desde el ${t.a.esPT ? 'PT' : 'apoyo ' + t.a.apoyo}</option>` : ''}
+          <optgroup label="desde otro apoyo (viene de otro sitio, p. ej. cierra un anillo)">${otros.map(n => `<option value="${n.esPT ? 'PT' : n.key}">${n.esPT ? 'PT' : `${C.salName(n.salida)} · apoyo ${n.apoyo}`}</option>`).join('')}</optgroup></select></label>
+        <button type="button" class="peq sn-ok">Añadir</button><button type="button" class="sec peq sn-no">Cancelar</button>`;
+      e.target.closest('.comp').replaceWith(div);
+      div.querySelector('.sn-sal').addEventListener('change', ev => {
+        const sel = ev.target; if (sel.value !== '__n') return;
+        const v = prompt('Salida (por ejemplo SAL12 o 12):', ''); const mm = String(v || '').toUpperCase().match(/^\s*(?:SAL(?:IDA)?\s*)?0*(\d+)\s*$/);
+        if (!mm) { sel.value = ''; return; }
+        const o = document.createElement('option'); o.value = mm[1]; o.textContent = C.salName(+mm[1]); sel.insertBefore(o, sel.lastElementChild); sel.value = mm[1];
+      });
+      div.querySelector('.sn-no').addEventListener('click', () => pintarSecciones());
+      div.querySelector('.sn-ok').addEventListener('click', () => {
+        const d = +div.querySelector('.sn-sal').value, via = div.querySelector('.sn-via').value;
+        if (!d) { alert('Elige la salida.'); return; }
+        if (via === 'tramo') { anadirSalidaTramo(f, d); return; }
+        const desde = via === 'PT' ? m.pt : m.nodes.find(n => n.key === via);
+        if (!desde) return;
+        const tok = n => n.esPT ? '0' : (n.salida !== d && repetido(n) ? `${n.apoyo}(${C.salName(n.salida)})` : String(n.apoyo));
+        const nodo = f.r.node;
+        const ls = $('txtComp').value.split(/\r?\n/).filter(x => x.trim());
+        const nueva = `${C.salName(d)}: ${tok(desde)}, ${nodo.salida !== d && repetido(nodo) ? `${nodo.apoyo}(${C.salName(nodo.salida)})` : nodo.apoyo}`;
+        if (!ls.some(x => normLinea(x) === normLinea(nueva))) ls.push(nueva);
+        escribirComp(ls);
       });
       return;
     }
@@ -1660,7 +1685,10 @@
     $('txtMain').value = txt; lsSet(LS.main, txt);
   }
   function valorFila(tr) {
-    return [...tr.querySelectorAll('select:not(.ssel)')].map(s => s.value === '__otra' ? '' : s.value.trim()).filter(Boolean).join(' / ');
+    // por posición: la 1ª es la de su salida y luego una por cada salida que pasa (vacías incluidas, para no descolocarlas)
+    const v = [...tr.querySelectorAll('.tdsec select[data-p]')].map(s => s.value === '__otra' ? '' : s.value.trim());
+    while (v.length > 1 && !v[v.length - 1]) v.pop();
+    return v.join(' / ').replace(/^\s*\/\s*$/, '');
   }
   $('secciones').addEventListener('change', e => {
     const sel = e.target.closest('select'); if (!sel || sel.classList.contains('ssel')) return;
@@ -1677,17 +1705,10 @@
   });
   $('secciones').addEventListener('click', e => {
     const tr = e.target.closest('tr[data-i]');
-    if (tr && e.target.classList.contains('smas')) {
-      const f = estado.secc.filas[+tr.dataset.i];
-      const n = tr.querySelectorAll('select').length + 1;
-      tr.cells[2].innerHTML = celdaSeccionesDesde(f, tr, n);
-      return;
-    }
     if (tr && e.target.classList.contains('sx')) {
       e.target.closest('.comp').remove();
       const f = estado.secc.filas[+tr.dataset.i];
       guardarSecciones([{ r: f.r, seccion: valorFila(tr) }]); tr.classList.add('mod');
-      tr.cells[2].innerHTML = celdaSeccionesDesde(f, tr, tr.querySelectorAll('select').length); // renumerar etiquetas
       return;
     }
     if (e.target.id === 'btnCompBulk') {

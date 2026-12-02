@@ -280,12 +280,16 @@
   const SECCIONES = ['RZ150', 'RZ95', 'RZ50', 'RZ25', 'RZ2X25', 'RZ2X16', 'RZ2X10', 'CU2X6', 'CU2X10', 'AL2X6', 'AL2X10', 'CU3X6', 'CU3X10', 'AL3X6', 'AL3X10', 'CU4X6', 'CU4X10', 'AL4X6', 'AL4X10', '2X6', '2X10', '2X16', '3X6', '3X10', '3X16', '4X6', '4X10', '4X16'];
   // Filas para el editor: sección propia y, si su tramo lo comparten otras salidas, la de cada una ("RZ95 / RZ50")
   function filasSecciones(model) {
+    // salidas de cada apoyo además de la suya: las que van por el tramo que llega a él (compartidos)
+    // y las que llegan a él desde otro apoyo (tramos añadidos, p. ej. una salida que cierra un anillo)
     const comp = new Map();
-    (model.compartidos || []).forEach(c => { const r = c.tramo.row; if (!comp.has(r)) comp.set(r, []); comp.get(r).push(c.salida); });
+    const poner = (row, salida, via) => { if (!row) return; if (!comp.has(row)) comp.set(row, []); const l = comp.get(row); if (+row.salida !== salida && !l.some(x => x.salida === salida)) l.push({ salida, via }); };
+    (model.compartidos || []).forEach(c => poner(c.tramo.row, c.salida, 'tramo'));
+    (model.adicionales || []).forEach(a => { [a.b, a.a].forEach(n => { if (n && !n.esPT && n.row) poner(n.row, a.salida, 'llega'); }); });
     return model.filas.filter(r => !r.esPT && r === r.node.row).map(r => {
       const extra = (comp.get(r) || []).slice();
       const partes = trim(r.seccion).split(/\s*\/\s*/);
-      return { r, salida: +r.salida, cuadro: +r.cuadro, apoyo: r.apoyo, partes: partes.filter(Boolean), propia: partes[0] || '', compartidas: extra.map((s, i) => ({ salida: s, seccion: partes[i + 1] || '' })) };
+      return { r, salida: +r.salida, cuadro: +r.cuadro, apoyo: r.apoyo, partes: partes.filter(Boolean), propia: partes[0] || '', compartidas: extra.map((x, i) => ({ salida: x.salida, via: x.via, seccion: partes[i + 1] || '' })), sobrantes: partes.slice(1 + extra.length).filter(Boolean) };
     });
   }
   // Cambia celdas de la tabla principal manteniendo el resto del texto
@@ -433,15 +437,18 @@
       lineaAct = li;
       const L = deaccent(l).toUpperCase().replace(/\s+/g, ' ');
       // Modo recorrido: "SAL03: 0, 12, 7, 13, 14" → la salida pasa por esos apoyos en ese orden
-      const rec = L.match(/^SAL(?:IDA)?\s*0*(\d+)\s*[:=]?\s*((?:\d+\s*[,;\-–\s]\s*)+\d+)\s*$/);
+      // un apoyo puede llevar su salida entre paréntesis, «5(SAL01)», cuando ese número está en varias salidas
+      const TOK = '\\d+(?:\\s*\\(\\s*SAL(?:IDA)?\\s*0*\\d+\\s*\\))?';
+      const rec = L.match(new RegExp(`^SAL(?:IDA)?\\s*0*(\\d+)\\s*[:=]?\\s*((?:${TOK}\\s*[,;\\-–\\s]\\s*)+${TOK})\\s*$`));
       if (rec) {
         const sd = +rec[1];
-        const nums = rec[2].split(/[^\d]+/).filter(Boolean).map(Number);
+        const toks = rec[2].match(new RegExp(TOK, 'g')).map(x => { const m2 = x.match(/^(\d+)(?:\s*\(\s*SAL(?:IDA)?\s*0*(\d+)\s*\))?$/); return { num: +m2[1], sal: m2[2] ? +m2[2] : null }; });
+        const nums = toks.map(x => x.num);
         const nodos = []; let mal = false;
-        nums.forEach((num, i) => {
+        toks.forEach(({ num, sal: qual }, i) => {
           if (mal) return;
-          let n = nodoPor(num, sd);
-          if (n === null || n === 'ambiguo') {
+          let n = qual != null ? nodoPor(num, qual) : nodoPor(num, sd);
+          if (qual == null && (n === null || n === 'ambiguo')) {
             const todos = num === 0 ? [model.pt] : model.nodes.filter(x => !x.esPT && x.apoyo === num);
             const prev = nodos[i - 1];
             const vecinos = prev ? todos.filter(x => tramoEntre(prev, x)) : [];
@@ -1330,6 +1337,16 @@
       if (d < 1) return; // CGP en el mismo apoyo
       cgpExtra.set(a.n, (cgpExtra.get(a.n) || 0) + d); if (!conLinea) cgpRecta += d;
       resumen.push(`Apoyo ${a.n.esPT ? a.n.name : a.n.apoyo}: CGP/CPM a ${Math.round(d)} m${conLinea ? ' (línea dibujada)' : ''}, sumados a su DIST.`);
+    });
+    // Tramos añadidos que no están en la tabla (una salida que llega a un apoyo desde otro sitio, p. ej. cerrando un anillo):
+    // sus metros van en la DIST. del apoyo al que llega
+    (model.adicionales || []).forEach(x => {
+      const A = pos(x.a), B = pos(x.b); if (!A || !B) return;
+      const L = kd.lineas.findIndex((l, i) => !usadas.has(i) && ((haversine(l.ini, A) < 6 && haversine(l.fin, B) < 6) || (haversine(l.ini, B) < 6 && haversine(l.fin, A) < 6)));
+      let d = haversine(A, B); if (L >= 0) { usadas.add(L); d = kd.lineas[L].largo || d; }
+      const destino = x.b.esPT ? x.a : x.b; if (destino.esPT) return;
+      cgpExtra.set(destino, (cgpExtra.get(destino) || 0) + d);
+      resumen.push(`Apoyo ${destino.apoyo} (${salName(destino.salida)}): le llega la ${salName(x.salida)} desde ${(destino === x.b ? x.a : x.b).esPT ? 'el PT' : 'el apoyo ' + (destino === x.b ? x.a : x.b).apoyo} (${Math.round(d)} m), sumados a su DIST.`);
     });
     kd.lineas.forEach((l, i) => { if (!usadas.has(i) && !/\((compartido|recorrido)/i.test(l.name)) avisos.push(`Topología: la línea "${l.name}" del KMZ no corresponde a ningún tramo INICIO/FIN de la tabla.`); });
 
