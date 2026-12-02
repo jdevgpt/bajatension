@@ -351,19 +351,25 @@
   }
   // Propuesta manual: el apoyo 'de' pasa a ser 'a' (y, si 'siguientes', los posteriores se desplazan igual).
   // Con numeración seguida entre salidas, "los siguientes" son los de todo el cuadro.
-  function propuestaCambio(model, cuadro, salida, de, a, siguientes) {
+  // salidaNueva (opcional): el apoyo (y, con 'siguientes', los posteriores de su salida) pasan a esa salida.
+  function propuestaCambio(model, cuadro, salida, de, a, siguientes, salidaNueva) {
     const d = a - de, seguida = numeracionSeguida(model, cuadro);
-    return model.nodes.filter(n => !n.esPT && n.cuadro === cuadro && (siguientes ? n.apoyo >= de && (seguida || n.salida === salida) : n.apoyo === de && n.salida === salida)).map(n => ({ node: n, nuevo: n.apoyo + d }));
+    const cambiaSal = salidaNueva != null && salidaNueva !== salida;
+    return model.nodes.filter(n => !n.esPT && n.cuadro === cuadro && (siguientes ? n.apoyo >= de && (seguida && !cambiaSal || n.salida === salida) : n.apoyo === de && n.salida === salida))
+      .map(n => ({ node: n, nuevo: n.apoyo + d, salida: cambiaSal && n.salida === salida ? salidaNueva : undefined }))
+      .filter(x => x.nuevo !== x.node.apoyo || x.salida != null);
   }
   // Aplica la renumeración a los textos de las tablas. Devuelve los textos nuevos y el mapa de códigos viejo → nuevo.
   function renumerar(model, mainText, defText, cambios) {
     const nuevoDe = new Map(cambios.map(c => [c.node, c.nuevo]));
-    // comprobación de choques en cada salida
+    const salDe = new Map(cambios.filter(c => c.salida != null && c.salida !== c.node.salida).map(c => [c.node, +c.salida]));
+    const salFinal = n => salDe.has(n) ? salDe.get(n) : n.salida;
+    // comprobación de choques en cada salida (con la salida que tendrá cada apoyo al final)
     const errores = [];
-    const grupos = new Set(cambios.map(c => `${c.node.cuadro}|${c.node.salida}`));
+    const grupos = new Set(cambios.map(c => `${c.node.cuadro}|${salFinal(c.node)}`));
     grupos.forEach(g => {
       const [cu, sa] = g.split('|').map(Number);
-      const finales = model.nodes.filter(n => !n.esPT && n.cuadro === cu && n.salida === sa).map(n => nuevoDe.has(n) ? nuevoDe.get(n) : n.apoyo);
+      const finales = model.nodes.filter(n => !n.esPT && n.cuadro === cu && salFinal(n) === sa).map(n => nuevoDe.has(n) ? nuevoDe.get(n) : n.apoyo);
       const dup = finales.filter((x, i) => finales.indexOf(x) !== i);
       if (dup.length) errores.push(`En ${salName(sa)} quedarían repetidos los números ${[...new Set(dup)].join(', ')}.`);
       if (finales.some(x => x < 1)) errores.push(`En ${salName(sa)} quedaría algún número de apoyo menor que 1.`);
@@ -376,7 +382,7 @@
     });
     if (errores.length) return { errores: [...new Set(errores)] };
     const mapa = {};
-    cambios.forEach(c => { const n = c.node; mapa[n.code] = model.ct + pad2(n.cuadro) + pad2(n.salida) + pad2(c.nuevo); });
+    cambios.forEach(c => { const n = c.node; mapa[n.code] = model.ct + pad2(n.cuadro) + pad2(salFinal(n)) + pad2(c.nuevo); });
     const claves = Object.keys(mapa).sort((a, b) => b.length - a.length);
     const re = claves.length ? new RegExp('(?<!\\d)(' + claves.join('|') + ')(?!\\d)', 'g') : null;
     const cambiarCodigos = t => re ? String(t).replace(re, m => mapa[m]) : String(t);
@@ -392,6 +398,7 @@
       if (r && !r.esPT) {
         const o = r.off, num = x => String(x);
         if (nuevoDe.has(r.node) && r === r.node.row) f[o + 4] = num(nuevoDe.get(r.node));
+        if (salDe.has(r.node)) f[o + 3] = num(salDe.get(r.node));
         const t = tramoDe.get(r);
         const ref = (tok, node) => { if (!node || node.esPT || !nuevoDe.has(node)) return tok; return trim(tok) === '' ? tok : num(nuevoDe.get(node)); };
         if (t) { f[o + 6] = ref(f[o + 6], t.a); f[o + 7] = ref(f[o + 7], t.b); }

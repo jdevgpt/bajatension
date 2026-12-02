@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.27.0';
+  const APP_VERSION = '1.28.0';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1420,7 +1420,7 @@
       const ap = /^\d+$/.test(pre) ? +pre.slice(-2) : null, sa = /^\d+$/.test(pre) ? +pre.slice(-4, -2) : null;
       return `${inv[n.code] && ap != null ? `<b>${ap}</b>${sa !== n.salida ? ` <span class="info">(${C.salName(sa)})</span>` : ''}<br>` : ''}<span class="info">VK ${esc(vk)}</span>`;
     };
-    h += `<div class="scroll"><table class="tsec"><tr>${cl ? '<th></th>' : ''}<th>Apoyo</th>${hayAntes ? '<th title="Número de apoyo y VK que tenía antes de renumerar o de corregir el VK">Antes</th>' : ''}<th>Salida</th><th>Sección</th></tr>` + filas.map((f, i) => `<tr data-i="${i}">${cl ? `<td><input type="checkbox" class="spegar"${f.cuadro === cl.f.cuadro && f.salida === cl.f.salida && f.apoyo === cl.f.apoyo ? ' disabled' : ''}></td>` : ''}<td><b>${esc(f.apoyo)}</b> <span class="info">${esc(f.r.node.name)}</span></td>${hayAntes ? `<td>${antesDe(f.r.node)}</td>` : ''}<td>${varios ? 'C' + f.cuadro + ' ' : ''}${C.salName(f.salida)}</td><td class="tdsec">${celdaSecciones(f)}</td></tr>`).join('') + '</table></div>';
+    h += `<div class="scroll"><table class="tsec"><tr>${cl ? '<th></th>' : ''}<th>Apoyo</th>${hayAntes ? '<th title="Número de apoyo y VK que tenía antes de renumerar o de corregir el VK">Antes</th>' : ''}<th>Salida</th><th>Sección</th></tr>` + filas.map((f, i) => `<tr data-i="${i}">${cl ? `<td><input type="checkbox" class="spegar"${f.cuadro === cl.f.cuadro && f.salida === cl.f.salida && f.apoyo === cl.f.apoyo ? ' disabled' : ''}></td>` : ''}<td><b>${esc(f.apoyo)}</b> <span class="info">${esc(f.r.node.name)}</span></td>${hayAntes ? `<td>${antesDe(f.r.node)}</td>` : ''}<td>${varios ? 'C' + f.cuadro + ' ' : ''}<select class="ssel scsal" title="Cambiar la salida de este apoyo (si el técnico se equivocó)">${[...new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, f.salida])].sort((a, b) => a - b).map(x => `<option value="${x}"${x === f.salida ? ' selected' : ''}>${C.salName(x)}</option>`).join('')}</select></td><td class="tdsec">${celdaSecciones(f)}</td></tr>`).join('') + '</table></div>';
     h += '<div class="info">Cada salida que pasa por un apoyo lleva <b>una</b> sección; los cambios se escriben en la columna SECCIÓN de la tabla (la de su salida primero, luego las demás: «RZ95 / RZ50») y salen en el KMZ y en el ANEXO III.<br><b>+ salida</b>: otra salida pasa también por ese apoyo. Elige por dónde llega: <i>por el mismo tramo</i> (circuito doble, línea paralela) o <i>desde otro apoyo</i> (viene de otro sitio, por ejemplo cerrando un anillo: se dibuja ese tramo). Sus metros cuentan en el KMZ y en el ANEXO III. Con la × se quita la salida de ese apoyo, con su sección.</div>';
     zona.innerHTML = h;
   }
@@ -1556,12 +1556,13 @@
   }
   // Reescribe el recuadro de recorridos tramo a tramo («SAL01 3-4 SAL02»), quitando lo indicado y con los números que se pidan.
   //   quitar(c) → true para el compartido que se elimina · num(n) → número de apoyo que se escribe para el nodo n
-  function lineasTramoATramo(m, lineasIdx, quitar, num, quitarAd) {
+  function lineasTramoATramo(m, lineasIdx, quitar, num, quitarAd, salN) {
     num = num || (n => n.esPT ? 0 : n.apoyo);
-    const numSal = (n, sal) => n.esPT || n.salida === sal ? String(num(n)) : `${num(n)}(${C.salName(n.salida)})`;
+    salN = salN || (n => n.salida);
+    const numSal = (n, sal) => n.esPT || salN(n) === sal ? String(num(n)) : `${num(n)}(${C.salName(salN(n))})`;
     const out = [];
     (m.compartidos || []).filter(c => lineasIdx.has(c.linea) && !(quitar && quitar(c))).forEach(c => {
-      out.push(`${C.salName(c.tramo.salida)} ${num(c.tramo.a)}-${num(c.tramo.b)} ${C.salName(c.salida)}`);
+      out.push(`${C.salName(salN(c.tramo.b))} ${num(c.tramo.a)}-${num(c.tramo.b)} ${C.salName(c.salida)}`);
     });
     (m.adicionales || []).filter(a => lineasIdx.has(a.linea) && !(quitarAd && quitarAd(a))).forEach(a => { out.push(`${C.salName(a.salida)}: ${numSal(a.a, a.salida)}, ${numSal(a.b, a.salida)}`); });
     return out;
@@ -1691,6 +1692,14 @@
     return v.join(' / ').replace(/^\s*\/\s*$/, '');
   }
   $('secciones').addEventListener('change', e => {
+    if (e.target.classList.contains('scsal')) {
+      const tr = e.target.closest('tr[data-i]'), f = estado.secc.filas[+tr.dataset.i], sn = +e.target.value;
+      const mm = modeloDesdeTablas(), n = mm.nodes.find(x => !x.esPT && x.cuadro === f.cuadro && x.salida === f.salida && x.apoyo === +f.apoyo);
+      if (!n || sn === f.salida) return;
+      aplicarRenumeracion(mm, [{ node: n, nuevo: n.apoyo, salida: sn }]);
+      pintarSecciones(); // si se cancela o no se puede, vuelve a su salida
+      return;
+    }
     const sel = e.target.closest('select'); if (!sel || sel.classList.contains('ssel')) return;
     if (sel.value === '__otra') {
       const v = prompt('Escribe la sección:', '');
@@ -1775,12 +1784,15 @@
       });
       h += '</div>';
     }
-    h += `<details style="margin-top:6px"><summary>Cambiar el número de un apoyo a mano</summary><div class="num-man">
+    const todasSal = [...new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].concat(salidas.map(x => x[1])))].sort((a, b) => a - b);
+    h += `<details style="margin-top:6px"${estado.nmAbierto ? ' open' : ''} id="detNumMan"><summary>Cambiar el número o la salida de un apoyo</summary><div class="num-man">
       <label>Salida<select id="nmSal">${salidas.map(([c, sa]) => `<option value="${c}|${sa}">${salidas.some(x => x[0] !== c) ? 'C' + c + ' ' : ''}${C.salName(sa)}</option>`).join('')}</select></label>
       <label>Apoyo actual<input id="nmDe" type="number" min="1"></label>
-      <label>Número nuevo<input id="nmA" type="number" min="1"></label>
+      <label>Número nuevo<input id="nmA" type="number" min="1" placeholder="el mismo"></label>
+      <label>Salida nueva<select id="nmSalN"><option value="">la misma</option>${todasSal.map(x => `<option value="${x}">${C.salName(x)}</option>`).join('')}</select></label>
       <label style="flex-direction:row;align-items:center;gap:6px;width:auto"><input id="nmSig" type="checkbox" style="width:auto"> y los siguientes también</label>
-      <button class="peq" id="btnNumMan">Aplicar</button></div></details>
+      <button class="peq" id="btnNumMan">Aplicar</button></div>
+      <div class="info">Si el técnico puso un apoyo en la salida equivocada, elige su salida actual, el apoyo y la <b>salida nueva</b> (y el número nuevo si en esa salida ya existe). Se cambian la tabla, el VK, los defectos y el nombre de las fotos. Con «y los siguientes» pasan también los apoyos posteriores de esa salida.</div></details>
     <details style="margin-top:6px"${estado.ifAbierto ? ' open' : ''} id="detIniFin"><summary>Cambiar el INICIO y el FIN de un tramo</summary><div class="num-man">
       <label>Salida<select id="ifSal">${salidas.map(([c, sa]) => `<option value="${c}|${sa}">${salidas.some(x => x[0] !== c) ? 'C' + c + ' ' : ''}${C.salName(sa)}</option>`).join('')}</select></label>
       <label>Apoyo<input id="ifAp" type="number" min="1"></label>
@@ -1792,14 +1804,17 @@
     function enganchar() {
       zona.querySelectorAll('[data-compactar]').forEach(b => b.onclick = () => { const [c, sa] = b.dataset.compactar.split('|'); const mm = modeloDesdeTablas(); aplicarRenumeracion(mm, C.propuestaCompactar(mm, +c, sa === '' ? null : +sa)); });
       if ($('btnNumMan')) $('btnNumMan').onclick = () => {
-        const [c, sa] = $('nmSal').value.split('|').map(Number), de = +$('nmDe').value, a = +$('nmA').value;
-        if (!de || !a) return alert('Pon el número actual y el nuevo.');
+        const [c, sa] = $('nmSal').value.split('|').map(Number), de = +$('nmDe').value, a = +$('nmA').value || de, sn = $('nmSalN').value ? +$('nmSalN').value : null;
+        if (!de) return alert('Pon el número actual del apoyo.');
+        if (a === de && (sn == null || sn === sa)) return alert('Pon un número nuevo o una salida nueva.');
         const mm = modeloDesdeTablas();
-        const prop = C.propuestaCambio(mm, c, sa, de, a, $('nmSig').checked);
-        if (!prop.length) return alert(`No hay ningún apoyo ${de} en esa salida.`);
+        if (!mm.nodes.some(n => !n.esPT && n.cuadro === c && n.salida === sa && n.apoyo === de)) return alert(`No hay ningún apoyo ${de} en esa salida.`);
+        const prop = C.propuestaCambio(mm, c, sa, de, a, $('nmSig').checked, sn);
+        if (!prop.length) return alert('No hay nada que cambiar.');
         aplicarRenumeracion(mm, prop);
       };
       if ($('btnDeshacerNum')) $('btnDeshacerNum').onclick = deshacerRenumeracion;
+      if ($('detNumMan')) $('detNumMan').ontoggle = () => { estado.nmAbierto = $('detNumMan').open; };
       // INICIO / FIN de un tramo
       const filaIF = () => {
         const [c, sa] = $('ifSal').value.split('|').map(Number), ap = +$('ifAp').value; if (!ap) return null;
@@ -1828,8 +1843,8 @@
   function aplicarRenumeracion(m, prop) {
     const r = C.renumerar(m, $('txtMain').value, $('txtDef').value, prop);
     if (r.errores.length) return alert('No se puede aplicar:\n' + r.errores.join('\n'));
-    const lista = prop.slice(0, 12).map(x => `${x.node.apoyo}→${x.nuevo}`).join(', ') + (prop.length > 12 ? '…' : '');
-    if (!confirm(`Se van a cambiar ${prop.length} apoyo${prop.length === 1 ? '' : 's'} (${lista}).\n\nSe actualizan los números y los INICIO/FIN de la tabla, los códigos de la tabla de defectos y el nombre de las fotos con el código del apoyo nuevo.\n\n¿Seguir?`)) return;
+    const lista = prop.slice(0, 12).map(x => `${x.node.apoyo}${x.salida != null ? ' (' + C.salName(x.node.salida) + ')' : ''}→${x.nuevo}${x.salida != null ? ' (' + C.salName(x.salida) + ')' : ''}`).join(', ') + (prop.length > 12 ? '…' : '');
+    if (!confirm(`Se van a cambiar ${prop.length} apoyo${prop.length === 1 ? '' : 's'} (${lista}).\n\nSe actualizan los números${prop.some(x => x.salida != null) ? ', la salida' : ''} y los INICIO/FIN de la tabla, los códigos de la tabla de defectos y el nombre de las fotos con el código del apoyo nuevo.\n\n¿Seguir?`)) return;
     if (!lsGet(LS.orig)) lsSet(LS.orig, JSON.stringify({ main: $('txtMain').value, def: $('txtDef').value }));
     // componer con lo ya aplicado: original → actual
     const tot = mapaTotal(), vals = new Set(Object.values(tot));
@@ -1840,13 +1855,15 @@
     // los tramos compartidos del recuadro siguen a sus apoyos con los números nuevos
     if ((m.compartidos || []).length || (m.adicionales || []).length) {
       const nuevoDe = new Map(prop.map(x => [x.node, x.nuevo]));
+      const salNueva = new Map(prop.filter(x => x.salida != null).map(x => [x.node, +x.salida]));
+      prop.filter(x => x.salida != null).forEach(x => nuevoDe.set(x.node, x.nuevo));
       const lsC = $('txtComp').value.split(/\r?\n/).filter(x => x.trim());
       const usadas = new Set((m.compartidos || []).map(c => c.linea).concat((m.adicionales || []).map(a => a.linea)));
       const toca = (m.compartidos || []).some(c => nuevoDe.has(c.tramo.a) || nuevoDe.has(c.tramo.b)) || (m.adicionales || []).some(a => nuevoDe.has(a.a) || nuevoDe.has(a.b));
       if (toca) {
         const num = n => n.esPT ? 0 : (nuevoDe.has(n) ? nuevoDe.get(n) : n.apoyo);
         const nuevas = [];
-        lsC.forEach((l, i) => { if (!usadas.has(i)) nuevas.push(l); else lineasTramoATramo(m, new Set([i]), null, num).forEach(x => nuevas.push(x)); });
+        lsC.forEach((l, i) => { if (!usadas.has(i)) nuevas.push(l); else lineasTramoATramo(m, new Set([i]), null, num, null, n => salNueva.has(n) ? salNueva.get(n) : n.salida).forEach(x => nuevas.push(x)); });
         $('txtComp').value = [...new Set(nuevas)].join('\n'); lsSet(LS.comp, $('txtComp').value);
       }
     }
