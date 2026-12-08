@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.29.1';
+  const APP_VERSION = '1.29.2';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1206,11 +1206,17 @@
     const sinIni = filas.filter(r => vacio(r.inicio) && (vacio(r.fin) || !ptC || !r.node || !r.node.coords || C.haversine(ptC, r.node.coords) > 80)).map(r => nomF(r) + (ptC && r.node && r.node.coords && !vacio(r.fin) ? ` — sin INICIO y a ${Math.round(C.haversine(ptC, r.node.coords))} m del PT: ¿de qué apoyo sale?` : ''));
     const sinFin = filas.filter(r => vacio(r.fin)).map(nomF);
     const sinSec = filas.filter(r => vacio(r.seccion)).map(nomF);
+    // INICIO/FIN imposibles: el FIN de un apoyo es siempre él mismo, y un tramo no puede ir de un apoyo a sí mismo
+    const numV = v => { const t = String(v == null ? '' : v).trim().replace(/\.0+$/, ''); return /^\d+$/.test(t) ? +t : null; };
+    const finOtro = filas.filter(r => numV(r.fin) != null && numV(r.apoyo) != null && numV(r.fin) !== numV(r.apoyo)).map(r => `${nomF(r)} — acaba en el ${numV(r.fin)}; debe acabar en el ${numV(r.apoyo)}`);
+    const mismo = filas.filter(r => numV(r.inicio) != null && (numV(r.inicio) === numV(r.fin) || numV(r.inicio) === numV(r.apoyo))).map(r => `${nomF(r)} — va del ${numV(r.inicio)} al ${numV(r.fin) != null ? numV(r.fin) : numV(r.apoyo)}`);
     const obsComp = (estado.obsSinTramo || []).slice();
     const grupos = [
       ['Faltan números de apoyo (arriba puedes renumerar)', nNum ? [`Hay ${nNum} problema${nNum === 1 ? '' : 's'} de numeración: revísalo en el recuadro de numeración de arriba.`] : []],
       ['Falta INICIO (vacío se toma como que sale del PT)', sinIni],
       ['Falta FIN', sinFin],
+      ['FIN distinto del propio apoyo (el FIN de un apoyo es siempre su número)', finOtro],
+      ['Empieza y acaba en el mismo apoyo (INICIO igual que FIN)', mismo],
       ['Falta SECCIÓN (puedes ponerla en «Secciones de los apoyos»)', sinSec],
       ['Observaciones que nombran otra salida pero el apoyo no tiene tramo que llegue a él (revisa INICIO/FIN)', obsComp]
     ];
