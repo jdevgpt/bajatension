@@ -205,6 +205,24 @@
   .snueva{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:6px;padding:8px 10px;border:1px dashed var(--borde-fuerte);border-radius:8px;background:var(--superficie-2)}
   .snueva label{display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:var(--texto-2)}
   .snueva select{font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--borde-fuerte);border-radius:7px;background:var(--input);max-width:330px}
+  .guia{position:sticky;top:8px;z-index:20;border:2px solid var(--primario);box-shadow:0 8px 24px rgba(20,40,70,.18)}
+  .guia-cab{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .guia-cab b:first-child{font-size:17px}
+  .guia-cab .sp{flex:1}
+  .guia-pasos{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+  .gp{font-size:12.5px;padding:3px 9px;border-radius:12px;background:var(--superficie-2);border:1px solid var(--borde);color:var(--texto-3)}
+  .gp.ok{color:var(--ok);border-color:var(--ok-borde);background:var(--ok-suave)}
+  .gp.act{color:var(--primario);border-color:var(--primario);background:var(--primario-suave);font-weight:600}
+  .gp.pausa{color:var(--aviso);border-color:var(--aviso-borde);background:var(--aviso-suave);font-weight:700}
+  .guia-msg{font-size:15px;line-height:1.5}
+  .guia .acciones{margin-top:10px}
+  .guia .scroll{max-height:300px}
+  .guia-foco{outline:3px solid var(--aviso-barra);outline-offset:3px;border-radius:10px;transition:outline-color .3s}
+  .guia-btn.on{background:rgba(255,255,255,.22)}
+  .txt-t td{vertical-align:middle}
+  .txt-t input.campo{margin:0;padding:5px 8px;font-size:13.5px}
+  .txt-t mark{background:var(--aviso-suave);color:var(--aviso);border-bottom:2px solid var(--aviso-barra);padding:0 1px;border-radius:2px}
+  .txt-t .donde{font-size:12px;color:var(--texto-3);max-width:220px}
   .img-borde{border:1px solid var(--borde);border-radius:6px}
   .sel-fila td{background:var(--primario-suave)!important}
 </style>
@@ -222,11 +240,12 @@
       <h1>Baja Tensión</h1>
       <p>Paso 1: tablas y fotos → FOTOS ORIGINALES y KMZ. Paso 2: KMZ revisado y captura → ANEXO III. Paso 3: Informe / Certificado y carpeta final.</p>
     </div>
-    <div class="cab-bot"><button class="tema-cab" id="btnDemo" title="Carga un centro inventado con fotos para probar la app">Demo</button><button class="tema-cab" id="btnTema" title="Cambiar entre modo claro y oscuro">Oscuro</button><button class="nuevo-cab" id="btnNuevo" title="Borra todo y empieza otro centro">Nuevo proyecto</button></div>
+    <div class="cab-bot"><button class="tema-cab guia-btn" id="btnGuia" title="La app te lleva paso a paso por uno o varios centros">Modo guiado</button><button class="tema-cab" id="btnDemo" title="Carga un centro inventado con fotos para probar la app">Demo</button><button class="tema-cab" id="btnTema" title="Cambiar entre modo claro y oscuro">Oscuro</button><button class="nuevo-cab" id="btnNuevo" title="Borra todo y empieza otro centro">Nuevo proyecto</button></div>
   </div>
 </header>
 
 <main>
+  <section class="card guia" id="guia" hidden></section>
   <!-- PASO 1 -->
   <section class="card" id="lote">
     <h2><span class="paso"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></span> Varios centros <span class="opc">(opcional)</span></h2>
@@ -301,6 +320,7 @@
       <div class="fila"><span class="info" id="infoAnexo2">Sin archivo del ANEXO II.</span><button class="sec peq" id="btnQuitarAnexo2" hidden>Quitar</button></div>
     </div>
     <div id="comprobacion" style="margin-top:14px"></div>
+    <details id="detTextos" style="margin-top:10px"><summary>Revisar textos: observaciones y descripciones de defectos <span id="nTextos"></span></summary><div id="textos"></div></details>
     <div class="acciones">
       <button id="btnKmz">Generar KMZ</button>
       <button class="sec" id="btnCarpeta" hidden>Descargar solo FOTOS ORIGINALES</button>
@@ -384,6 +404,7 @@
 <script src="js/template.js"></script>
 <script src="js/core.js"></script>
 <script src="js/defectos.js"></script>
+<script src="js/ortografia.js"></script>
 <script src="js/motor.js"></script>
 <script src="js/app.js"></script>
 <script src="js/iconos.js"></script>

@@ -306,6 +306,7 @@
       if (c.inicio != null) f[r.off + 6] = c.inicio;
       if (c.fin != null) f[r.off + 7] = c.fin;
       if (c.seccion != null) f[r.off + 8] = c.seccion;
+      if (c.obs != null) { while (f.length <= r.off + 10) f.push(''); f[r.off + 10] = c.obs; }
       return f.join(sep);
     }).join('\n');
   }

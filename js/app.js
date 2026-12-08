@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.28.0';
+  const APP_VERSION = '1.29.0';
   const C = window.Core;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -369,7 +369,8 @@
     }
     const b = e.target.closest('[data-abrir]'); if (b) abrirCentro(b.dataset.abrir);
   });
-  zonaDrop($('dropLote'), $('fLote'), async files => {
+  zonaDrop($('dropLote'), $('fLote'), files => cargarLote(files));
+  async function cargarLote(files, sinPreguntar) {
     const xl = files.find(f => /\.xlsx$/i.test(f.name)); const zips = files.filter(f => /\.zip$/i.test(f.name));
     if (xl) {
       try {
@@ -378,7 +379,7 @@
         const hd = hojas.find(h => /DEFECT/i.test(h.nombre)) || hojas.find(h => h !== hp && h.texto.trim());
         const r = C.separarCentros(hp.texto, hd ? hd.texto : '');
         if (!r.centros.length) throw new Error('no encuentro filas de posiciones con CT y VK en la hoja «' + hp.nombre + '».');
-        if (estado.lote && !confirm('Ya hay un lote cargado. ¿Sustituirlo por el de ' + xl.name + '? (Lo hecho en cada centro se conserva.)')) return;
+        if (estado.lote && !sinPreguntar && !confirm('Ya hay un lote cargado. ¿Sustituirlo por el de ' + xl.name + '? (Lo hecho en cada centro se conserva.)')) return;
         guardarCentroActual();
         // hoja CENTROS: municipio y dirección de cada centro
         const info = {};
@@ -393,11 +394,12 @@
         r.centros.forEach(c => { c.sel = !c.abiertas; });
         estado.lote = { archivo: xl.name, centros: r.centros, soloDefectos: r.soloDefectos, actual: null, info, provincia: prov };
         guardarLote();
-      } catch (er) { alert('No se pudo leer ' + xl.name + ': ' + er.message); return; }
+      } catch (er) { alert('No se pudo leer ' + xl.name + ': ' + er.message); return false; }
     }
     if (zips.length) await cargarFotosLote(zips, files);
     pintarLote();
-  });
+    return true;
+  }
   zonaDrop($('dropLoteDef'), $('fLoteDef'), async files => { await cargarFotosLote(files.filter(f => /\.zip$/i.test(f.name)), files, 'def'); pintarLote(); });
   async function cargarFotosLote(zips, files, origen) {
     if (!estado.lote) { alert('Carga primero el Excel con los centros.'); return; }
@@ -1224,6 +1226,7 @@
         ['Apoyos con CGP/CPM sin foto de la CGP/CPM', m.nodes.filter(n => n.cgp && !(n.fotosCGP || []).length).map(nom)]);
     }
     const mal = grupos.filter(g => g[1].length);
+    setTimeout(contarTextos, 0);
     const quit = (estado.obsQuitadas || []).length ? `<div class="info" style="margin-bottom:6px">Quitadas porque la observación habla de alumbrado, telecomunicaciones u otros cables: ${estado.obsQuitadas.map(esc).join(' · ')}.</div>` : '';
     const anad = (estado.obsAnadidas || []).length ? `<div class="caja-info" style="margin:0 0 10px">Salidas compartidas leídas de las observaciones y añadidas: ${estado.obsAnadidas.map(esc).join(' · ')}. Ponles su sección en «Secciones de los apoyos».</div>` : '';
     const fotosTxt = ph ? ` (${ph.asociadas} de ${ph.total} fotos asociadas)` : '';
@@ -1233,6 +1236,7 @@
     if (!estado.fotos.length && (C.splitTable($('txtMain').value).length)) zona.insertAdjacentHTML('beforeend', '<div class="alerta"><div class="al-tit">No hay fotos cargadas</div>Sube el ZIP de fotos de posiciones (y el de defectos si hay). Si has recargado la página, hay que volver a subirlos: las fotos no se guardan en el navegador.</div>');
     return mal.length;
   }
+  function contarTextos() { try { if (!$('detTextos').open) { const n = $('txtMain').value.trim() ? textosDeTablas().filter(g => g.rev.cambios.some(c => c.tipo !== 'formato')).length : 0; $('nTextos').innerHTML = n ? `<span class="cuenta">${n}</span>` : ''; } else pintarTextos(); } catch (e) {} }
   function comprobarLuego() { clearTimeout(estado.tComp2); estado.tComp2 = setTimeout(comprobar, 400); }
 
   // ───────── PASO 3: Informe BT / Certificado de Revisión BT y carpeta final ─────────
@@ -1927,7 +1931,7 @@
     fila({ sal: 0, ap: 0, tipo: 'PT_CD', ini: '0', fin: '0', obs: '2 SALIDAS AEREO', coord: c(0, 0), fotos: 2 });
     // SAL01: 1, 2, 3 (CGP), 4, 5, 7, 8  → falta el 6
     const s1 = [[1, 'Hormigón', 'RZ95', 'VA TAMBIEN LA SALIDA 2'], [2, 'Hormigón', 'RZ95', 'S02 POR EL MISMO APOYO'], [3, 'Hormigón CGP CPM', 'RZ95', 'CON CGP. SALIDA 2 DERIVA AQUI'],
-      [4, 'Madera', 'RZ50', 'CRUZA LINEA DE ALUMBRADO PUBLICO'], [5, 'Madera', 'RZ50', ''], [7, 'Postecillo', 'RZ50', ''], [8, 'Madera', 'RZ50', 'FIN DE LINEA']];
+      [4, 'Madera', 'RZ50', 'CRUZA LINEA DE ALUMBRADO PUBLICO'], [5, 'Madera', 'RZ50', 'PINZA DE ANCLAGE EN FASHADA'], [7, 'Postecillo', 'RZ50', ''], [8, 'Madera', 'RZ50', 'FIN DE LINEA']];
     s1.forEach(([ap, tipo, secc, obs], i) => fila({ sal: 1, ap, tipo, ini: String(i ? s1[i - 1][0] : 0), fin: String(ap), secc, obs, coord: c(0.00004 * (i + 1), -0.00042 * (i + 1)), cgp: /CGP/.test(tipo), repetida: ap === 4 }));
     // SAL02: deriva del 3 → 9, 10 (VK cruzado), 11 (sin sección), 12 (ruta de foto que no coincide)
     const p3 = [0.00004 * 3, -0.00042 * 3];
@@ -1936,7 +1940,7 @@
     fila({ sal: 2, ap: 11, tipo: 'Madera', ini: '10', fin: '11', secc: '', coord: c(p3[0] + 0.00096, p3[1] + 0.00018) });
     fila({ sal: 2, ap: 12, tipo: 'Madera', ini: '11', fin: '12', secc: 'RZ50', coord: c(p3[0] + 0.00128, p3[1] + 0.00024), vkRuta: vk(2, 21) });
     // defectos: dos ZOBX en el 2 (uno con «/»), un G56X en el 5 y un H43X en el 10
-    def(1, 2, 'ZOBX', 'MASA VEGETAL EN APOYO', c(0.00008, -0.00084), 'Hormigón');
+    def(1, 2, 'ZOBX', 'MASA VEJETAL EN APOLLO', c(0.00008, -0.00084), 'Hormigón');
     def(1, 2, 'ZOBX_1', 'ARBOLADO/ZONA DE PASO', c(0.00008, -0.00084), 'Hormigón');
     def(1, 5, 'G56X', 'CRUCE CON CALLE CON PINZA DE ANCLAJE ROTA', c(0.00020, -0.00210), 'Madera');
     def(2, 10, 'H43X', 'FALTAN GRAPAS EN CABLE TRENZADO', c(p3[0] + 0.00064, p3[1] + 0.00012), 'Hormigón CGP CPM');
@@ -1959,7 +1963,7 @@
   }
   $('btnDemo').addEventListener('click', async () => {
     const r = await preguntar('Cargar el centro de demostración',
-      `Se borra el proyecto actual (y el lote de varios centros, si hay) y se carga un centro inventado, el <b>CT ${CT_DEMO}</b>, con sus dos ZIP de fotos.<br><br>Trae a propósito cosas que corregir para que pruebes la app: un VK cruzado y una ruta de foto que no coincide (correcciones de AppSheet), el apoyo 6 que falta (numeración), una sección vacía, salidas compartidas en las observaciones (y una de alumbrado que no cuenta), una foto repetida y dos ZOBX en el mismo apoyo.<br><br>No se marca nada en GestCD.`,
+      `Se borra el proyecto actual (y el lote de varios centros, si hay) y se carga un centro inventado, el <b>CT ${CT_DEMO}</b>, con sus dos ZIP de fotos.<br><br>Trae a propósito cosas que corregir para que pruebes la app: faltas de ortografía en observaciones y defectos, un VK cruzado y una ruta de foto que no coincide (correcciones de AppSheet), el apoyo 6 que falta (numeración), una sección vacía, salidas compartidas en las observaciones (y una de alumbrado que no cuenta), una foto repetida y dos ZOBX en el mismo apoyo.<br><br>No se marca nada en GestCD.`,
       [{ v: 'si', t: 'Cargar la demo', principal: true }, { v: 'no', t: 'Cancelar', sec: true }]);
     if (r !== 'si') return;
     const b = $('btnDemo'), t = b.textContent; b.disabled = true; b.textContent = 'Preparando la demo…';
@@ -1975,6 +1979,285 @@
     } catch (e) { console.error(e); alert('No se pudo cargar la demo: ' + e.message); }
     finally { b.disabled = false; b.textContent = t; }
   });
+
+
+
+  // ───────── Revisión de textos: observaciones (posiciones) y descripciones de defectos ─────────
+  const LS_TILDES = 'bajatension.tildes';
+  function textosDeTablas() {
+    const grupos = new Map();
+    const add = (texto, donde, ref) => {
+      const t = String(texto || '').trim(); if (!t) return;
+      if (!grupos.has(t)) grupos.set(t, { texto: t, donde: [], refs: [] });
+      const g = grupos.get(t); g.donde.push(donde); g.refs.push(ref);
+    };
+    try {
+      const m = modeloDesdeTablas();
+      m.filas.forEach(r => add(r.obs, r.esPT ? 'Obs. PT' : `Obs. apoyo ${r.apoyo} (${C.salName(+r.salida)})`, { tabla: 'pos', r }));
+    } catch (e) {}
+    String($('txtDef').value || '').split('\n').forEach((l, i) => {
+      const c = l.split('\t'); const k = c.findIndex(x => /^([A-Z]\d{2}[A-Z]|ZOBX(_Q91X)?)$/i.test(String(x).trim()));
+      if (k < 0) return;
+      let j = k + 1; while (j < c.length && !String(c[j]).trim()) j++;
+      const d = String(c[j] || '').trim();
+      if (!d || /\.(jpe?g|png)$/i.test(d) || /_Images[\\/]/i.test(d) || /^-?\d+\.\d+\s*,\s*-?\d+\.\d+$/.test(d)) return;
+      add(d, `Defecto ${c[k].trim().toUpperCase()} (fila ${i + 1})`, { tabla: 'def', linea: i, col: j });
+    });
+    const tildes = lsGet(LS_TILDES) !== 'no';
+    return [...grupos.values()].map(g => Object.assign(g, { rev: Ortografia.revisar(g.texto, { tildes }) }));
+  }
+  function marcarDif(orig, rev) {
+    // resalta en el original las palabras que cambian
+    const cambia = new Set(rev.cambios.map(c => String(c.de).toUpperCase()));
+    return esc(orig).replace(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+(?:\s+[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)?/g, w => {
+      if (cambia.has(w.toUpperCase())) return `<mark>${w}</mark>`;
+      return w.split(/(\s+)/).map(x => cambia.has(x.toUpperCase()) ? `<mark>${x}</mark>` : x).join('');
+    });
+  }
+  function pintarTextos() {
+    const z = $('textos'); if (!z) return 0;
+    if (!$('txtMain').value.trim()) { z.innerHTML = ''; $('nTextos').textContent = ''; return 0; }
+    const gs = textosDeTablas(); estado.textos = gs;
+    // solo cuentan las faltas de verdad; los espacios (p. ej. alrededor de «/») se arreglan de paso pero no avisan
+    const falta = g => g.rev.cambios.some(c => c.tipo !== 'formato');
+    const conProp = gs.filter(falta), resto = gs.filter(g => !falta(g));
+    $('nTextos').innerHTML = conProp.length ? `<span class="cuenta">${conProp.length}</span>` : '';
+    const fila = (g, i, prop) => `<tr data-t="${i}"><td>${prop ? `<input type="checkbox" class="tx-ok" checked>` : ''}</td><td class="donde">${esc(g.donde.slice(0, 3).join(' · '))}${g.donde.length > 3 ? ` y ${g.donde.length - 3} más` : ''}</td>
+      <td>${prop ? marcarDif(g.texto, g.rev) : esc(g.texto)}</td><td style="min-width:260px"><input class="campo tx-in" spellcheck="true" lang="es" value="${esc(prop ? g.rev.corregido : g.texto)}" data-orig="${esc(g.texto)}"></td></tr>`;
+    const cab = '<tr><th></th><th>Dónde</th><th>Texto actual</th><th>Cómo queda (puedes editarlo)</th></tr>';
+    z.innerHTML = `<div class="fila" style="margin:8px 0"><label class="chk" style="margin:0"><input type="checkbox" id="txTildes"${lsGet(LS_TILDES) !== 'no' ? ' checked' : ''}> Corregir también las tildes (LINEA → LÍNEA)</label></div>`
+      + (conProp.length ? `<div class="info" style="margin-bottom:6px">${conProp.length} texto${conProp.length === 1 ? '' : 's'} con posibles faltas. Desmarca lo que no quieras cambiar o corrige la propuesta. Al escribir, el navegador subraya en rojo las palabras que no conoce.</div>
+        <div class="scroll"><table class="txt-t">${cab}${conProp.map(g => fila(g, gs.indexOf(g), true)).join('')}</table></div>` : '<div class="ok-box">No he encontrado faltas en los textos que conozco.</div>')
+      + (resto.length ? `<details><summary>Resto de textos (${resto.length}): corrígelos a mano si ves algo</summary><div class="scroll"><table class="txt-t">${cab}${resto.map(g => fila(g, gs.indexOf(g), false)).join('')}</table></div></details>` : '')
+      + `<div class="acciones"><button class="peq" id="btnTextos">Aplicar correcciones de textos</button></div><div id="resTextos"></div>`;
+    return conProp.length;
+  }
+  function aplicarTextos() {
+    const gs = estado.textos || []; const cambios = [];
+    $('textos').querySelectorAll('tr[data-t]').forEach(tr => {
+      const g = gs[+tr.dataset.t], inp = tr.querySelector('.tx-in'), ok = tr.querySelector('.tx-ok');
+      const nuevo = inp.value.replace(/\s{2,}/g, ' ').trim();
+      if (ok && !ok.checked) { if (nuevo !== g.rev.corregido && nuevo !== g.texto) cambios.push({ g, nuevo }); return; }
+      if (nuevo && nuevo !== g.texto) cambios.push({ g, nuevo });
+    });
+    if (!cambios.length) { $('resTextos').innerHTML = '<div class="info">No hay nada que cambiar.</div>'; return 0; }
+    let m = modeloDesdeTablas();
+    const pos = []; const defL = String($('txtDef').value || '').split('\n');
+    cambios.forEach(({ g, nuevo }) => g.refs.forEach(ref => {
+      if (ref.tabla === 'pos') pos.push({ r: ref.r, obs: nuevo });
+      else { const c = defL[ref.linea].split('\t'); c[ref.col] = nuevo; defL[ref.linea] = c.join('\t'); }
+    }));
+    if (pos.length) { const txt = C.editarTabla($('txtMain').value, m, pos); $('txtMain').value = txt; lsSet(LS.main, txt); }
+    if (cambios.some(x => x.g.refs.some(r => r.tabla === 'def'))) { $('txtDef').value = defL.join('\n'); lsSet(LS.def, $('txtDef').value); }
+    ['txtMain', 'txtDef'].forEach(id => $(id).dispatchEvent(new Event('input')));
+    const n = cambios.reduce((a, x) => a + x.g.refs.length, 0);
+    pintarTextos();
+    if (G.activo) G.notas.push(`ortografía: ${cambios.length} texto${cambios.length === 1 ? '' : 's'} corregido${cambios.length === 1 ? '' : 's'}`);
+    $('resTextos').innerHTML = `<div class="ok-box">${cambios.length} texto${cambios.length === 1 ? '' : 's'} corregido${cambios.length === 1 ? '' : 's'} en ${n} celda${n === 1 ? '' : 's'}.</div>`;
+    return n;
+  }
+  $('textos').addEventListener('click', e => { if (e.target.id === 'btnTextos') aplicarTextos(); });
+  $('textos').addEventListener('change', e => { if (e.target.id === 'txTildes') { lsSet(LS_TILDES, e.target.checked ? 'si' : 'no'); pintarTextos(); } });
+  $('detTextos').addEventListener('toggle', () => { if ($('detTextos').open) pintarTextos(); });
+
+  // ───────── MODO GUIADO: la app recorre cada centro paso a paso, hace sola lo seguro y se para donde hace falta ─────────
+  // Hace sola: correcciones de AppSheet sin choques, quitar huecos de numeración, salidas de las observaciones, KMZ,
+  // ANEXO III con el KMZ que subas (o el generado) y la carpeta final. Se para en: fotos repetidas, choques de AppSheet,
+  // números repetidos, avisos de la comprobación, la captura del ANEXO I (siempre la tuya) y los datos del documento.
+  const G = { activo: false, cola: [], i: 0, paso: 0, saltar: {}, hecho: {}, notas: [], resumen: [], solo: false };
+  const espera = ms => new Promise(r => setTimeout(r, ms));
+  async function hasta(cond, ms) { const t0 = Date.now(); while (Date.now() - t0 < (ms || 60000)) { if (cond()) return true; await espera(200); } return false; }
+  async function sinConfirmar(fn) { const c = window.confirm; window.confirm = () => true; try { return await fn(); } finally { window.confirm = c; } }
+  function foco(id) {
+    const el = $(id); if (!el) return;
+    // debajo del panel del asistente, que se queda fijo arriba
+    const alto = $('guia').hidden ? 0 : $('guia').getBoundingClientRect().height + 24;
+    window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - alto, behavior: 'smooth' });
+    el.classList.add('guia-foco'); setTimeout(() => el.classList.remove('guia-foco'), 3500);
+  }
+  const ctG = () => G.solo ? (() => { try { return modeloDesdeTablas().ct; } catch (e) { return '—'; } })() : G.cola[G.i];
+  // Cada paso devuelve: true (hecho, sigue) · { pausa: texto, foco: id, seguir: bool } (necesita a la persona)
+  const PASOS_G = [
+    { id: 'abrir', t: 'Abrir el centro', run: async () => {
+      if (!G.solo) await abrirCentro(G.cola[G.i]);
+      await espera(400); return true;
+    } },
+    { id: 'fotos', t: 'Fotos', run: async () => {
+      if (estado.fotos.length) { G.notas.push(`${estado.fotos.length} fotos`); return true; }
+      return { pausa: 'Este centro no tiene fotos: no estaban en los ZIP que subiste. Súbelas en «Fotos y KMZ» (o en la zona de varios centros) y pulsa <b>Continuar</b>, o sigue sin fotos.', foco: 'paso1', seguir: true };
+    } },
+    { id: 'appsheet', t: 'Correcciones de AppSheet', run: async () => {
+      revisarTablas();
+      const r = estado.revPendiente; if (!r) return true;
+      const dudoso = r.cambios.some(c => c.conflicto || !c.despues) || (r.revisar || []).length;
+      if (dudoso) return { pausa: `Hay correcciones de AppSheet con <b>choques o dudas</b> (en rojo o en «Revisa a mano»). Revisa los valores propuestos, corrígelos si hace falta y pulsa <b>Aplicar correcciones</b>; luego <b>Continuar</b>.`, foco: 'revAppsheet' };
+      await sinConfirmar(() => aplicarRevision()); await espera(700);
+      if (estado.revPendiente) return { pausa: 'No he podido aplicar las correcciones de AppSheet solas. Revísalas y pulsa <b>Aplicar correcciones</b>.', foco: 'revAppsheet' };
+      G.notas.push(`${r.cambios.length} correcciones de AppSheet aplicadas`); return true;
+    } },
+    { id: 'textos', t: 'Ortografía', run: async () => {
+      if (G.saltar.textosVisto) return true; // ya te los enseñé: lo que dejaste sin cambiar se queda así
+      $('detTextos').open = true; const n = pintarTextos();
+      if (!n) { $('detTextos').open = false; return true; }
+      G.saltar.textosVisto = true;
+      return { pausa: `He encontrado <b>${n} texto${n === 1 ? '' : 's'} con posibles faltas</b> en observaciones o descripciones de defectos. Revisa las propuestas, desmarca lo que no quieras y pulsa <b>Aplicar correcciones de textos</b>; luego <b>Continuar</b>. Si no quieres cambiar nada, <b>Seguir igualmente</b>.`, foco: 'detTextos', seguir: true };
+    } },
+    { id: 'repetidas', t: 'Fotos repetidas', run: async () => {
+      renombrarCampo(); pintarFotos(); pintarRepetidas();
+      const pend = (gruposRepetidas() || []).filter(g => !g.fotos.some(f => f.descartadaPor)).length;
+      if (!pend) return true;
+      return { pausa: `Hay <b>${pend} foto${pend === 1 ? '' : 's'} repetida${pend === 1 ? '' : 's'}</b> (el técnico la hizo dos veces). Elige en cada una la que se queda y pulsa <b>Continuar</b>.`, foco: 'repetidas' };
+    } },
+    { id: 'numeracion', t: 'Numeración', run: async () => {
+      let m = modeloDesdeTablas(), probs = C.analizarNumeracion(m);
+      if (probs.some(g => g.repetidos.length)) return { pausa: 'Hay <b>números de apoyo repetidos</b>. Corrígelos con «Cambiar el número o la salida de un apoyo» (o en la tabla) y pulsa <b>Continuar</b>.', foco: 'numeracion', seguir: true };
+      let n = 0;
+      for (const g of probs.filter(x => x.faltan.length)) {
+        m = modeloDesdeTablas();
+        const prop = C.propuestaCompactar(m, g.cuadro, g.salida); if (!prop.length) continue;
+        await sinConfirmar(() => aplicarRenumeracion(m, prop)); n += prop.length; await espera(300);
+      }
+      if (n) G.notas.push(`numeración: ${n} apoyo${n === 1 ? '' : 's'} renumerado${n === 1 ? '' : 's'} para quitar huecos (se puede deshacer)`);
+      return true;
+    } },
+    { id: 'comprobar', t: 'Comprobación', run: async () => {
+      await espera(500); // salidas leídas de las observaciones
+      if ((estado.obsAnadidas || []).length) G.notas.push(`salidas compartidas de las observaciones: ${estado.obsAnadidas.length}`);
+      const n = comprobar();
+      if (!n) return true;
+      $('detSecc').open = true; $('detSecc').dispatchEvent(new Event('toggle'));
+      return { pausa: `La comprobación tiene <b>${n} punto${n === 1 ? '' : 's'} que revisar</b> (INICIO/FIN, secciones, fotos…). Corrígelos en las tablas o en «Secciones de los apoyos» y pulsa <b>Continuar</b>, o <b>Seguir igualmente</b> si está bien así.`, foco: 'comprobacion', seguir: true };
+    } },
+    { id: 'kmz', t: 'Generar el KMZ', run: async () => {
+      estado.kmzGenerado = null;
+      await sinConfirmar(() => generarKmz(true));
+      if (!estado.kmzGenerado) return { pausa: 'No se ha podido generar el KMZ: mira el mensaje en «Fotos y KMZ».', foco: 'res1', seguir: false };
+      G.notas.push(`KMZ descargado${estado.sinOriginales || !estado.fotos.length ? '' : ' (y FOTOS ORIGINALES)'}`);
+      return true;
+    } },
+    { id: 'captura', t: 'Captura del ANEXO I', run: async () => {
+      if (estado.captura) return true;
+      const ct = ctG();
+      return { pausa: `Abre <b>ANEXO I - ${esc(ct)}.kmz</b> (recién descargado) en Google Earth, haz la captura y <b>súbela en «Captura del ANEXO I»</b>. Si cambias algo del KMZ en Google Earth, sube también el KMZ modificado. Luego pulsa <b>Continuar</b>.`, foco: 'paso2' };
+    } },
+    { id: 'anexo3', t: 'ANEXO III', run: async () => {
+      if (!estado.kmzModificado) { estado.kmzModificado = estado.kmzGenerado; G.notas.push('ANEXO III con el KMZ generado (no subiste uno modificado)'); }
+      else if (estado.kmzModificado !== estado.kmzGenerado) G.notas.push('ANEXO III con tu KMZ modificado');
+      actualizarBtnExcel(); await prepararFotos(true);
+      estado.anexo3 = null; $('res2').innerHTML = '';
+      $('btnExcel').click();
+      await hasta(() => estado.anexo3 || $('res2').querySelector('.err-box'), 60000);
+      if (!estado.anexo3) return { pausa: 'No se ha podido generar el ANEXO III: mira el mensaje del paso 2.', foco: 'res2' };
+      const av = $('res2').querySelector('.alerta');
+      if (av && !G.saltar.anexo3) return { pausa: 'El ANEXO III tiene <b>avisos</b> (mira el paso 2: suelen ser diferencias entre el KMZ y la tabla). Si está bien, pulsa <b>Seguir igualmente</b>; si cambias algo, pulsa <b>Continuar</b> para volver a generarlo.', foco: 'res2', seguir: true };
+      return true;
+    } },
+    { id: 'datos', t: 'Datos del documento', run: async () => {
+      await espera(600); // la dirección se busca con retardo
+      const falta = [];
+      if (!$('p3Fecha').value) falta.push('la fecha');
+      if (!$('p3Dir').value.trim()) falta.push('la dirección');
+      if (!$('p3Pob').value.trim()) falta.push('la población');
+      if (esCert() && !$('p3Tec').value.trim()) falta.push('el técnico de campo');
+      if (!falta.length) return true;
+      return { pausa: `Para el ${esCert() ? 'Certificado' : 'Informe'} falta <b>${falta.join(', ')}</b>. Rellénalo en el paso 3 y pulsa <b>Continuar</b>.`, foco: 'paso3' };
+    } },
+    { id: 'carpeta', t: 'Carpeta final', run: async () => {
+      const antes = $('res3').innerHTML; $('res3').innerHTML = '';
+      await sinConfirmar(async () => { $('btnCarpetaFinal').click(); await hasta(() => $('res3').querySelector('.ok-box, .err-box'), 120000); });
+      if (!$('res3').querySelector('.ok-box')) { if (!$('res3').innerHTML) $('res3').innerHTML = antes; return { pausa: 'No se ha podido preparar la carpeta final: mira el mensaje del paso 3.', foco: 'paso3' }; }
+      G.notas.push(`carpeta ${ctG()}.zip descargada`);
+      return true;
+    } },
+  ];
+  function pintarGuia(estadoTxt) {
+    const z = $('guia'); z.hidden = !G.activo; if (!G.activo) return;
+    if (G.fase === 'inicio') {
+      const L = estado.lote, nSel = L ? L.centros.filter(c => c.sel !== false).length : 0;
+      const hayTabla = !!$('txtMain').value.trim();
+      z.innerHTML = `<div class="guia-cab"><b>Modo guiado</b><span class="info">La app hace sola lo seguro y se para donde te necesita.</span><button class="sec peq" id="gSalir">Salir</button></div>
+        <div class="drop" id="gDrop">Suelta aquí el <b>Excel de AppSheet</b> (uno o varios centros) y los <b>ZIP de fotos</b> (posiciones y defectos), todo a la vez<br><span class="info">o pulsa para elegirlos</span></div>
+        <input type="file" id="gFiles" multiple accept=".xlsx,.zip">
+        ${L ? `<div class="ok-box" style="margin-top:12px">${esc(L.archivo)}: <b>${L.centros.length}</b> centro${L.centros.length === 1 ? '' : 's'} · ${estado.loteFotos.length} fotos. Marca abajo, en «Varios centros», cuáles sacar (vienen marcados los cerrados en AppSheet). Seleccionados: <b>${nSel}</b>.</div>` : ''}
+        <div class="acciones">${L ? `<button id="gEmpezar"${nSel ? '' : ' disabled'}>Empezar con ${nSel} centro${nSel === 1 ? '' : 's'}</button>` : ''}${!L && hayTabla ? '<button id="gEmpezarActual">Empezar con el centro que tengo abierto</button>' : ''}</div>`;
+      return;
+    }
+    if (G.fase === 'fin') {
+      z.innerHTML = `<div class="guia-cab"><b>Modo guiado · terminado</b><button class="sec peq" id="gSalir">Cerrar</button></div>
+        <div class="scroll"><table><tr><th>Centro</th><th>Resultado</th><th>Lo que hizo la app</th></tr>${G.resumen.map(r => `<tr><td><b>${esc(r.ct)}</b></td><td>${r.ok ? '<span class="t-ok">✔ Carpeta descargada</span>' : `<span class="t-aviso">${esc(r.motivo || 'Saltado')}</span>`}</td><td class="info">${r.notas.map(esc).join(' · ')}</td></tr>`).join('')}</table></div>`;
+      return;
+    }
+    const total = G.solo ? 1 : G.cola.length, ct = ctG(), p = PASOS_G[G.paso];
+    z.innerHTML = `<div class="guia-cab"><b>Modo guiado</b><span>Centro <b>${G.i + 1}</b> de ${total} · <b>${esc(ct)}</b></span><span class="sp"></span><button class="sec peq" id="gSaltarCt">Saltar este centro</button><button class="sec peq" id="gSalir">Salir</button></div>
+      <div class="guia-pasos">${PASOS_G.map((x, k) => `<span class="gp${k < G.paso ? ' ok' : k === G.paso ? (G.pausa ? ' pausa' : ' act') : ''}">${k < G.paso ? '✔' : k === G.paso ? (G.pausa ? '●' : '▶') : '○'} ${esc(x.t)}</span>`).join('')}</div>
+      ${G.pausa ? `<div class="guia-msg">${G.pausa.pausa}</div><div class="acciones"><button id="gContinuar">Continuar</button>${G.pausa.seguir ? '<button class="sec" id="gSeguir">Seguir igualmente</button>' : ''}${G.pausa.foco ? '<button class="sec" id="gIr">Ir allí</button>' : ''}</div>`
+        : `<div class="guia-msg info">${esc(estadoTxt || (p ? p.t + '…' : ''))}</div>`}`;
+  }
+  async function correrGuia() {
+    if (G.corriendo) return; G.corriendo = true;
+    try {
+      while (G.activo && G.fase === 'centro') {
+        const p = PASOS_G[G.paso];
+        if (!p) { // centro terminado
+          G.resumen.push({ ct: ctG(), ok: true, notas: G.notas.slice() });
+          if (!G.solo) guardarCentroActual();
+          if (G.solo || G.i + 1 >= G.cola.length) { G.fase = 'fin'; pintarGuia(); break; }
+          G.i++; G.paso = 0; G.notas = []; G.saltar = {}; continue;
+        }
+        G.pausa = null; pintarGuia(p.t + '…');
+        let r;
+        try { r = G.saltar[p.id] ? true : await p.run(); } catch (e) { console.error(e); r = { pausa: 'Error: ' + esc(e.message), seguir: true }; }
+        if (!G.activo) break;
+        if (r === true) { G.paso++; continue; }
+        G.pausa = r; pintarGuia(); if (r.foco) foco(r.foco);
+        break; // espera a la persona
+      }
+    } finally { G.corriendo = false; }
+  }
+  function salirGuia() { G.activo = false; G.fase = null; $('guia').hidden = true; $('btnGuia').classList.remove('on'); }
+  $('btnGuia').addEventListener('click', () => {
+    if (G.activo) { if (confirm('¿Salir del modo guiado? Lo hecho se queda como está.')) salirGuia(); return; }
+    Object.assign(G, { activo: true, fase: 'inicio', cola: [], i: 0, paso: 0, saltar: {}, notas: [], resumen: [], solo: false, pausa: null });
+    $('btnGuia').classList.add('on'); pintarGuia(); window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  async function gArchivos(files) {
+    const xl = files.filter(f => /\.xlsx$/i.test(f.name)), zips = files.filter(f => /\.zip$/i.test(f.name));
+    if (!xl.length && !estado.lote) { alert('Sube también el Excel de AppSheet con las tablas de posiciones y defectos.'); return; }
+    $('gDrop').innerHTML = 'Leyendo…';
+    if (xl.length) { const ok = await cargarLote([xl[0]].concat(zips), true); if (!ok) { pintarGuia(); return; } }
+    else if (zips.length) await cargarFotosLote(zips, files);
+    pintarLote(); pintarGuia();
+  }
+  $('guia').addEventListener('click', async e => {
+    const id = e.target.closest('button, .drop') && e.target.closest('button, .drop').id;
+    if (id === 'gSalir') { if (G.fase === 'fin' || confirm('¿Salir del modo guiado? Lo hecho se queda como está.')) salirGuia(); return; }
+    if (id === 'gDrop') { $('gFiles').click(); return; }
+    if (id === 'gEmpezar' || id === 'gEmpezarActual') {
+      G.solo = id === 'gEmpezarActual';
+      G.cola = G.solo ? [] : estado.lote.centros.filter(c => c.sel !== false).map(c => c.ct);
+      if (!G.solo && !G.cola.length) return;
+      Object.assign(G, { fase: 'centro', i: 0, paso: 0, notas: [], saltar: {}, resumen: [] });
+      correrGuia(); return;
+    }
+    if (id === 'gContinuar') { correrGuia(); return; }
+    if (id === 'gSeguir') { const p = PASOS_G[G.paso]; if (p) { G.saltar[p.id] = true; G.notas.push(`${p.t}: seguido con avisos`); } correrGuia(); return; }
+    if (id === 'gIr') { if (G.pausa && G.pausa.foco) foco(G.pausa.foco); return; }
+    if (id === 'gSaltarCt') {
+      if (!confirm(`¿Saltar el centro ${ctG()}? Lo que hayas hecho en él se guarda y puedes retomarlo desde «Varios centros».`)) return;
+      G.resumen.push({ ct: ctG(), ok: false, motivo: 'Saltado en: ' + (PASOS_G[G.paso] || {}).t, notas: G.notas.slice() });
+      if (!G.solo) guardarCentroActual();
+      if (G.solo || G.i + 1 >= G.cola.length) { G.fase = 'fin'; pintarGuia(); return; }
+      G.i++; G.paso = 0; G.notas = []; G.saltar = {}; G.pausa = null; correrGuia();
+    }
+  });
+  $('guia').addEventListener('change', e => { if (e.target.id === 'gFiles') { const f = [...e.target.files]; e.target.value = ''; gArchivos(f); } });
+  $('guia').addEventListener('dragover', e => { const d = e.target.closest('#gDrop'); if (d) { e.preventDefault(); d.classList.add('on'); } });
+  $('guia').addEventListener('dragleave', e => { const d = e.target.closest('#gDrop'); if (d) d.classList.remove('on'); });
+  $('guia').addEventListener('drop', e => { const d = e.target.closest('#gDrop'); if (!d) return; e.preventDefault(); d.classList.remove('on'); gArchivos([...e.dataTransfer.files]); });
+  // la lista de centros del lote cambia la selección: el botón «Empezar con N» se actualiza
+  $('loteLista').addEventListener('change', () => { if (G.activo && G.fase === 'inicio') setTimeout(pintarGuia, 50); });
+  $('loteLista').addEventListener('click', () => { if (G.activo && G.fase === 'inicio') setTimeout(pintarGuia, 50); });
+
 
   // ───────── modo claro / oscuro ─────────
   function pintarTema() { const o = document.documentElement.dataset.tema === 'oscuro'; $('btnTema').textContent = o ? 'Claro' : 'Oscuro'; const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = o ? '#141c26' : '#1e3a5a'; }

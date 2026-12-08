@@ -30,6 +30,9 @@
     imagen: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
     almohadilla: '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>',
     jugar: '<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/>',
+    brujula: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+    siguiente: '<path d="m5 4 10 8-10 8z"/><path d="M19 5v14"/>',
+    abajo: '<path d="M12 5v14M5 12l7 7 7-7"/>',
     goma: '<path d="M7 21h10"/><path d="m5 15 9-9 5 5-9 9H8z"/>',
   };
   const REGLAS = [
@@ -37,6 +40,13 @@
     [/…$/, 'girando'],
     [/^Nuevo proyecto/, 'nuevo'],
     [/^Demo$|^Cargar la demo/, 'jugar'],
+    [/^Modo guiado/, 'brujula'],
+    [/^Empezar/, 'jugar'],
+    [/^Continuar/, 'ok'],
+    [/^Seguir igualmente/, 'siguiente'],
+    [/^Saltar este centro/, 'siguiente'],
+    [/^Ir allí/, 'abajo'],
+    [/^Salir$|^Cerrar$/, 'x'],
     [/^Oscuro$/, 'luna'], [/^Claro$/, 'sol'],
     [/^Descargar carpeta|FOTOS ORIGINALES|fotos renombradas/i, 'carpeta'],
     [/^Descargar solo el Word/, 'documento'],
