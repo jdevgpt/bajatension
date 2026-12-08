@@ -26,7 +26,7 @@
     SUELTO SUELTA SUELTOS SUELTAS CAÍDO CAÍDA CAÍDOS DESPRENDIDO DESPRENDIDA FALTA FALTAN FALTANTE DESNUDO DESNUDA PELADO PELADA QUEMADO QUEMADA EMPOTRADO EMPOTRADA ENTERRADO ENTERRADA
     RIESGO PELIGRO DISTANCIA DISTANCIAS ALTURA ALTURAS SUELO METRO METROS CERCA LEJOS JUNTO JUNTOS DENTRO FUERA ENCIMA DEBAJO DELANTE DETRÁS IZQUIERDA DERECHA LADO LADOS FRENTE ESQUINA FINAL INICIO
     FOTO FOTOS IMAGEN IMÁGENES REVISAR REVISADO REVISIÓN COMPROBAR SUSTITUIR CAMBIAR REPARAR RETIRAR COLOCAR INSTALAR INSTALADO INSTALADA INSTALACIÓN DISTRIBUCIÓN COMUNICACIÓN COMPARTIDO COMPARTIDA COMPARTE COMPARTEN
-    DERIV DERIVS MANGUERA MANGUERAS VANO VANOS COMPAÑÍA PRÓXIMO PRÓXIMA LEJOS TAMBIÉN DEFECTO DEFECTOS OBSERVACIONES OBSERVACIÓN SIGUE CONTINÚA LLEGA SALE PASA PASAN VUELVE DERIVA ACABA TERMINA EMPIEZA CIERRA ANILLO
+    MANGUERA MANGUERAS VANO VANOS COMPAÑÍA PRÓXIMO PRÓXIMA LEJOS TAMBIÉN DEFECTO DEFECTOS OBSERVACIONES OBSERVACIÓN SIGUE CONTINÚA LLEGA SALE PASA PASAN VUELVE DERIVA ACABA TERMINA EMPIEZA CIERRA ANILLO
     PINTADA ETIQUETA ETIQUETADO NUMERACIÓN SEÑAL SEÑALIZACIÓN PLACA PLACAS NIDO NIDOS CIGÜEÑA CIGÜEÑAS AVES ANIMALES
     VEHÍCULOS VEHÍCULO GRÚA ANDAMIO OBRA OBRAS ESCALERA ESCALERAS TUBERÍA CANALETA BANDEJA BAJANTE BAJANTES TUBO
   `.trim().split(/\s+/);
@@ -69,6 +69,42 @@
   }
   // respeta mayúsculas / minúsculas del original
   const comoOriginal = (orig, nueva) => orig === orig.toUpperCase() ? nueva : orig === orig.toLowerCase() ? nueva.toLowerCase() : nueva.charAt(0) + nueva.slice(1).toLowerCase();
+  // abreviatura (sin tildes, sin punto) → [singular, plural] o forma única
+  const ABREV = {
+    DERIV: ['DERIVACIÓN', 'DERIVACIONES'], DERIVS: ['DERIVACIÓN', 'DERIVACIONES'], DERV: ['DERIVACIÓN', 'DERIVACIONES'], DERIVAC: ['DERIVACIÓN', 'DERIVACIONES'],
+    ACOM: ['ACOMETIDA', 'ACOMETIDAS'], ACOMET: ['ACOMETIDA', 'ACOMETIDAS'], MANG: ['MANGUERA', 'MANGUERAS'], CLTE: ['CLIENTE', 'CLIENTES'], CLTES: ['CLIENTE', 'CLIENTES'], CTE: ['CLIENTE', 'CLIENTES'],
+    APOY: ['APOYO', 'APOYOS'], SECC: ['SECCIÓN', 'SECCIONES'], CIRC: ['CIRCUITO', 'CIRCUITOS'], CTO: ['CIRCUITO', 'CIRCUITOS'], CTOS: ['CIRCUITO', 'CIRCUITOS'],
+    COND: ['CONDUCTOR', 'CONDUCTORES'], VIV: ['VIVIENDA', 'VIVIENDAS'], VIVDA: ['VIVIENDA', 'VIVIENDAS'], EDIF: ['EDIFICIO', 'EDIFICIOS'],
+    TRENZ: ['TRENZADO'], HORM: ['HORMIGÓN'], ALUMB: ['ALUMBRADO'], ALUM: ['ALUMBRADO'], TELECOM: ['TELECOMUNICACIONES'], TELEF: ['TELEFÓNICA'],
+    PROX: ['PRÓXIMO'], APROX: ['APROXIMADAMENTE'], CTRA: ['CARRETERA'], AVDA: ['AVENIDA'], DCHA: ['DERECHA'], IZQ: ['IZQUIERDA'], IZDA: ['IZQUIERDA'], IZQDA: ['IZQUIERDA'],
+    TB: ['TAMBIÉN'], TMB: ['TAMBIÉN'], TBN: ['TAMBIÉN']
+  };
+  const NUMEROS = { UN: 1, UNA: 1, UNO: 1, DOS: 2, TRES: 3, CUATRO: 4, CINCO: 5, SEIS: 6, SIETE: 7, OCHO: 8, NUEVE: 9, DIEZ: 10, VARIAS: 2, VARIOS: 2, MUCHAS: 2, MUCHOS: 2, ALGUNAS: 2, ALGUNOS: 2, LAS: 2, LOS: 2, AMBAS: 2, AMBOS: 2 };
+  function expandirAbrev(t, cambios) {
+    const partes = t.split(/([A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+\.?)/);
+    let ant = []; // palabras anteriores (para saber si va en plural)
+    for (let i = 1; i < partes.length; i += 2) {
+      const tok = partes[i], pal = tok.replace(/\.$/, ''), b = base(pal);
+      const ab = ABREV[b];
+      if (ab && !correctas.has(pal.toUpperCase())) {
+        let plural = false;
+        for (const w of ant.slice(-2).reverse()) {
+          const k = base(w);
+          if (/^\d+$/.test(k)) { plural = +k !== 1; break; }
+          const x = k.match(/^(\d+)X$/); if (x) { plural = +x[1] !== 1; break; }
+          if (k in NUMEROS) { plural = NUMEROS[k] !== 1; break; }
+        }
+        if (/S$/.test(b) && ab.length > 1 && !ant.length) plural = true; // «DERIVS» sin número delante
+        const n = comoOriginal(pal, ab.length > 1 && plural ? ab[1] : ab[0]);
+        // el punto de la abreviatura se quita (si no es el final de una frase)
+        const conPunto = /\.$/.test(tok) && i + 1 < partes.length && /^\s*$/.test(partes[i + 1]) && i + 2 >= partes.length;
+        cambios.push({ de: tok, a: n, tipo: 'abreviatura' });
+        partes[i] = n + (conPunto ? '.' : '');
+      }
+      ant.push(pal);
+    }
+    return partes.join('');
+  }
   function revisar(texto, opts) {
     opts = opts || {}; const tildes = opts.tildes !== false;
     const cambios = [];
@@ -82,6 +118,8 @@
     // expresiones donde una palabra ambigua lleva tilde seguro
     t = t.replace(/\b(ALUMBRADO|ESPACIO|DOMINIO|ORDEN|SERVICIO|ACCESO)\s+(PUBLICO)\b/gi, (m, a, b) => { const n = a + ' ' + comoOriginal(b, 'PÚBLICO'); cambios.push({ de: m, a: n, tipo: 'tilde' }); return n; })
          .replace(/\b(VIA|VÍA|ZONA|CALLE|ILUMINACION|ILUMINACIÓN)\s+(PUBLICA)\b/gi, (m, a, b) => { const n = a + ' ' + comoOriginal(b, 'PÚBLICA'); cambios.push({ de: m, a: n, tipo: 'tilde' }); return n; });
+    // abreviaturas: se escriben enteras, en singular o plural según el número que lleven delante
+    t = expandirAbrev(t, cambios);
     // palabra a palabra
     t = t.replace(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+/g, w => {
       if (w.length < 2) return w;
