@@ -33,6 +33,8 @@
     brujula: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
     siguiente: '<path d="m5 4 10 8-10 8z"/><path d="M19 5v14"/>',
     abajo: '<path d="M12 5v14M5 12l7 7 7-7"/>',
+    adelante: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    atras: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
     goma: '<path d="M7 21h10"/><path d="m5 15 9-9 5 5-9 9H8z"/>',
   };
   const REGLAS = [
@@ -43,6 +45,9 @@
     [/^Modo guiado/, 'brujula'],
     [/^Empezar/, 'jugar'],
     [/^Continuar/, 'ok'],
+    [/^Siguiente/, 'adelante'],
+    [/^Terminar$/, 'ok'],
+    [/^Atrás$/, 'atras'],
     [/^Seguir igualmente/, 'siguiente'],
     [/^Saltar este centro/, 'siguiente'],
     [/^Ir allí/, 'abajo'],

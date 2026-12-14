@@ -223,6 +223,34 @@
   .txt-t input.campo{margin:0;padding:5px 8px;font-size:13.5px}
   .txt-t mark{background:var(--aviso-suave);color:var(--aviso);border-bottom:2px solid var(--aviso-barra);padding:0 1px;border-radius:2px}
   .txt-t .donde{font-size:12px;color:var(--texto-3);max-width:220px}
+  ul.av.fixes li{padding-right:10px}
+  .fixw{margin-top:6px}
+  .fx{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .fx label{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--texto-2)}
+  .fx input,.fx select{font:inherit;font-size:13px;padding:4px 7px;border:1px solid var(--borde-fuerte);border-radius:7px;background:var(--input);color:var(--texto)}
+  .fx input{width:70px}
+  body.con-wiz{overflow:hidden}
+  .wiz{position:fixed;inset:0;z-index:40;background:var(--fondo);display:flex;flex-direction:column}
+  .wiz-top{display:flex;align-items:center;gap:12px;padding:14px 22px;background:var(--cab);color:var(--cab-texto)}
+  .wiz-tit{flex:1;display:flex;flex-direction:column}
+  .wiz-tit b{font-size:20px}
+  .wiz-tit span{font-size:13.5px;color:var(--cab-sub)}
+  .wiz-top .sec{background:transparent;color:var(--cab-texto);border-color:rgba(255,255,255,.4)}
+  .wiz-prog{display:flex;gap:6px;flex-wrap:wrap;padding:10px 22px;background:var(--superficie);border-bottom:1px solid var(--borde)}
+  .wiz-cuerpo{flex:1;overflow:auto;padding:20px 22px 40px}
+  .wiz-cuerpo > *{max-width:1040px;margin-left:auto;margin-right:auto}
+  .wiz-int{margin-bottom:12px}
+  .wiz-pie{display:flex;align-items:center;gap:12px;padding:12px 22px;background:var(--superficie);border-top:1px solid var(--borde)}
+  .wiz-pie .info{flex:1;text-align:center}
+  .wiz-pie button{min-width:140px;justify-content:center;padding:12px 20px;font-size:15.5px}
+  .wiz-opc{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media (max-width:700px){.wiz-opc{grid-template-columns:1fr}}
+  .wiz-card{display:flex;flex-direction:column;gap:6px;padding:18px;border:2px solid var(--borde);border-radius:12px;background:var(--superficie);cursor:pointer}
+  .wiz-card b{font-size:17px}
+  .wiz-card span{color:var(--texto-2);font-size:14px}
+  .wiz-card input{display:none}
+  .wiz-card.on{border-color:var(--primario);background:var(--primario-suave)}
+  #wizSlot > section.card{box-shadow:none}
   .img-borde{border:1px solid var(--borde);border-radius:6px}
   .sel-fila td{background:var(--primario-suave)!important}
 </style>
@@ -245,7 +273,6 @@
 </header>
 
 <main>
-  <section class="card guia" id="guia" hidden></section>
   <!-- PASO 1 -->
   <section class="card" id="lote">
     <h2><span class="paso"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></span> Varios centros <span class="opc">(opcional)</span></h2>
@@ -272,7 +299,7 @@
       <li><b>Secciones y salidas compartidas</b>: las salidas que nombran las observaciones («salida 2», «S02», «SAL03»…) ya vienen puestas; ponles su sección.</li>
       <li><b>ZIP de fotos</b> (se pueden cargar en cualquier momento: sus nombres siguen todos los cambios anteriores). Elige las repetidas.</li>
       <li>Revisa la <b>comprobación</b> y pulsa <b>Generar KMZ</b>.</li></ol></details>
-    <div class="grid2">
+    <div class="grid2" id="blkTablas">
       <div>
         <label class="t" for="txtMain">Tabla de posiciones (principal)</label>
         <textarea id="txtMain" placeholder="FECHA · CT · CUADRO · SALIDA · Nº APOYO · TIPO · INICIO · FIN · SECCIÓN · DIST · OBSERVACIONES · COD DEFECTO · DEFECTO · MAPA …"></textarea>
@@ -289,7 +316,7 @@
     <details id="detSecc" style="margin-top:10px"><summary>Secciones de los apoyos <span class="opc">(opcional · ver y cambiar)</span></summary>
       <div id="secciones" style="margin-top:8px"></div>
     </details>
-    <div style="margin-top:14px">
+    <div style="margin-top:14px" id="blkComp">
       <label class="t">Salidas que van por apoyos de otra salida <span class="opc">(opcional · solo para este proyecto)</span></label>
       <div class="info" style="margin-bottom:8px">Para circuitos dobles o salidas que comparten apoyos. Se dibujan en paralelo en el KMZ y sus metros cuentan en el KMZ y en el ANEXO III. Las que se leen de las observaciones ya salen aquí.</div>
       <div id="compLista"></div>
@@ -299,15 +326,15 @@
         <div class="info">Para cada par de apoyos seguidos: si ya es un tramo de esa salida, no cambia nada; si es un tramo de otra salida, dibuja las líneas una al lado de otra en orden de salida (SAL01, SAL02…), a la separación elegida junto a «Generar KMZ» (con más de 3 se juntan sin solaparse); la que luego se desvía va desde el principio por ese lado para no cruzarse; y si el tramo no está en la tabla (como 12 → 7), lo dibuja.</div>
       </details>
     </div>
-    <div style="margin-top:14px">
+    <div style="margin-top:14px" id="blkFotos">
       <label class="t">Fotografías <span class="opc">(los ZIP tal como los descargas)</span></label>
-      <div class="dos">
+      <div class="dos" id="blkFotosZip">
         <div><div class="drop" id="dropFotos">ZIP de fotos de <b>posiciones</b><br>arrastra aquí o <u>pulsa para elegir</u></div>
           <input type="file" id="fFotos" accept=".zip,image/*" multiple></div>
         <div><div class="drop" id="dropFotosDef">ZIP de fotos de <b>defectos</b> <span class="opc">(si hay defectos)</span><br>arrastra aquí o <u>pulsa para elegir</u></div>
           <input type="file" id="fFotosDef" accept=".zip,image/*" multiple></div>
       </div>
-      <div class="fila"><span class="info" id="infoFotos">Sin fotos.</span><button class="sec peq" id="btnQuitarFotos" hidden>Quitar fotos</button></div>
+      <div class="fila" id="blkFotosInfo"><span class="info" id="infoFotos">Sin fotos.</span><button class="sec peq" id="btnQuitarFotos" hidden>Quitar fotos</button></div>
       <div class="info">Las fotos de los dos ZIP van a la misma carpeta y se renombran juntas como hace RenombrarImagenes.cmd (con el CT de la tabla de posiciones) y se redimensionan a 1366×768.</div>
       <div id="repetidas"></div>
       <div id="detFotos"></div>
@@ -321,7 +348,7 @@
     </div>
     <div id="comprobacion" style="margin-top:14px"></div>
     <details id="detTextos" style="margin-top:10px"><summary>Revisar textos: observaciones y descripciones de defectos <span id="nTextos"></span></summary><div id="textos"></div></details>
-    <div class="acciones">
+    <div class="acciones" id="blkKmz">
       <button id="btnKmz">Generar KMZ</button>
       <label class="info" style="display:inline-flex;align-items:center;gap:6px;margin-left:6px" title="Distancia entre las líneas de un tramo por el que van varias salidas">Separación de líneas compartidas <input id="inSep" type="number" min="0.1" max="10" step="0.1" value="0.5" style="width:64px;padding:5px 7px;border:1px solid var(--borde-fuerte, #ccc);border-radius:7px;font:inherit"> m</label>
       <button class="sec" id="btnCarpeta" hidden>Descargar solo FOTOS ORIGINALES</button>
@@ -334,10 +361,11 @@
   <section class="card" id="paso2">
     <h2><span class="paso">2</span> Generar ANEXO III</h2>
     <p class="sub">Descarga el KMZ, haz tus cambios en Google Earth (mover apoyos, cambiar defectos de sitio, corregir descripciones o fotos) y sube aquí el KMZ modificado. Del KMZ salen las posiciones (DIST.), los defectos, las observaciones y las fotos; de las tablas del paso 1, FECHA, CT, CUADRO, SALIDA, Nº APOYO, TIPO, INICIO, FIN y SECCIÓN.</p>
-    <div class="drop" id="dropKmz">Arrastra aquí el KMZ modificado o <u>pulsa para elegir</u></div>
+    <div id="blkKmzMod"><div class="drop" id="dropKmz">Arrastra aquí el KMZ modificado o <u>pulsa para elegir</u></div>
     <input type="file" id="fKmz" accept=".kmz,.kml">
     <div class="fila"><span class="info" id="infoKmz">Ningún KMZ cargado.</span><button class="sec peq" id="btnUsarGenerado" hidden>Usar el KMZ recién generado</button></div>
-    <div style="margin-top:12px">
+    </div>
+    <div style="margin-top:12px" id="blkCaptura">
         <label class="t">Captura del ANEXO I <span class="opc">(la que sacas de Google Earth con este KMZ; va al Word y a la carpeta final)</span></label>
         <div class="drop" id="dropCaptura">Arrastra aquí la captura o <u>pulsa para elegir</u></div>
         <input type="file" id="fCaptura" accept="image/*">
@@ -345,7 +373,7 @@
         <div class="fila"><button class="sec peq" id="btnCapAuto">Generar captura automática</button><span class="info">Hace una imagen del KMZ sobre vista de satélite (no es Google Earth). Puedes descargarla, usarla o seguir con la tuya.</span></div>
         <div id="capAuto"></div>
       </div>
-    <div style="margin-top:14px">
+    <div style="margin-top:14px" id="blkFotosPick">
       <label class="t">Foto de cada fila (columna FOTO)</label>
       <div id="fotosPick"><div class="info">Carga el KMZ modificado para elegir las fotos.</div></div>
       <details style="margin-top:8px"><summary>Orden de gravedad para la preselección</summary>
@@ -354,7 +382,7 @@
         <div class="fila"><button class="sec peq" id="btnGravDef">Restablecer orden por defecto</button></div>
       </details>
     </div>
-    <div class="acciones"><button id="btnExcel" disabled>Generar ANEXO III</button></div>
+    <div class="acciones" id="blkExcel"><button id="btnExcel" disabled>Generar ANEXO III</button></div>
     <div id="res2"></div>
   </section>
 

@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.29.3';
+  const APP_VERSION = '1.30.0';
   const C = window.Core;
 
   // separación entre líneas compartidas (se guarda en este navegador)
@@ -1200,56 +1200,146 @@
     }
   }
   // ───────── Comprobación previa: qué falta o no encaja antes de generar ─────────
+  // ───────── Comprobación: detecta todo lo que puede estar mal y deja corregirlo desde el propio aviso ─────────
   function comprobar() {
     try { pintarComp(); } catch (e) { console.error(e); }
     const zona = $('comprobacion'); if (!zona) return;
     let m; try { m = modeloDesdeTablas(); } catch (e) { zona.innerHTML = ''; return; }
+    estado.compM = m;
     const nom = n => n.esPT ? 'PT ' + n.ct : `apoyo ${n.apoyo} (${C.salName(+n.salida)})`;
     const nomF = r => `apoyo ${r.apoyo} (${C.salName(+r.salida)}, fila ${r.linea})`;
     const vacio = v => String(v == null ? '' : v).trim() === '';
-    const filas = m.filas.filter(r => !r.esPT);
-    // ── tabla de posiciones ──
-    let nNum = 0; try { const p = C.analizarNumeracion(m); nNum = (p.huecos || p.problemas || p || []).length || 0; } catch (e) {}
-    // INICIO vacío: AppSheet no guarda el 0, así que se toma como que sale del PT; solo se avisa si el apoyo está lejos del PT
-    const ptC = m.pt && m.pt.coords;
-    const sinIni = filas.filter(r => vacio(r.inicio) && (vacio(r.fin) || !ptC || !r.node || !r.node.coords || C.haversine(ptC, r.node.coords) > 80)).map(r => nomF(r) + (ptC && r.node && r.node.coords && !vacio(r.fin) ? ` — sin INICIO y a ${Math.round(C.haversine(ptC, r.node.coords))} m del PT: ¿de qué apoyo sale?` : ''));
-    const sinFin = filas.filter(r => vacio(r.fin)).map(nomF);
-    const sinSec = filas.filter(r => vacio(r.seccion)).map(nomF);
-    // INICIO/FIN imposibles: el FIN de un apoyo es siempre él mismo, y un tramo no puede ir de un apoyo a sí mismo
     const numV = v => { const t = String(v == null ? '' : v).trim().replace(/\.0+$/, ''); return /^\d+$/.test(t) ? +t : null; };
-    const finOtro = filas.filter(r => numV(r.fin) != null && numV(r.apoyo) != null && numV(r.fin) !== numV(r.apoyo)).map(r => `${nomF(r)} — acaba en el ${numV(r.fin)}; debe acabar en el ${numV(r.apoyo)}`);
-    const mismo = filas.filter(r => numV(r.inicio) != null && (numV(r.inicio) === numV(r.fin) || numV(r.inicio) === numV(r.apoyo))).map(r => `${nomF(r)} — va del ${numV(r.inicio)} al ${numV(r.fin) != null ? numV(r.fin) : numV(r.apoyo)}`);
-    const obsComp = (estado.obsSinTramo || []).slice();
-    const grupos = [
-      ['Faltan números de apoyo (arriba puedes renumerar)', nNum ? [`Hay ${nNum} problema${nNum === 1 ? '' : 's'} de numeración: revísalo en el recuadro de numeración de arriba.`] : []],
-      ['Falta INICIO (vacío se toma como que sale del PT)', sinIni],
-      ['Falta FIN', sinFin],
-      ['FIN distinto del propio apoyo (el FIN de un apoyo es siempre su número)', finOtro],
-      ['Empieza y acaba en el mismo apoyo (INICIO igual que FIN)', mismo],
-      ['Falta SECCIÓN (puedes ponerla en «Secciones de los apoyos»)', sinSec],
-      ['Observaciones que nombran otra salida pero el apoyo no tiene tramo que llegue a él (revisa INICIO/FIN)', obsComp]
-    ];
+    const filas = m.filas.filter(r => !r.esPT);
+    const ptC = m.pt && m.pt.coords;
+    // formularios de arreglo (los atiende el «click» de #comprobacion)
+    const fxIniFin = (r, finSug) => `<span class="fx"><label>INICIO <input class="fx-ini" value="${esc(vacio(r.inicio) ? '' : numV(r.inicio) != null ? numV(r.inicio) : r.inicio)}" placeholder="0 = PT"></label><label>FIN <input class="fx-fin" value="${esc(finSug != null ? finSug : (r.fin || ''))}"></label><button class="peq" data-fix="ifin" data-idx="${r.idxRaw}">Guardar</button></span>`;
+    const fxSecc = (r, p, val) => `<span class="fx">${selectorSeccion(val || '', 'class="fx-sec"')}<button class="peq" data-fix="secc" data-idx="${r.idxRaw}" data-p="${p}">Guardar</button></span>`;
+    const it = (txt, fix) => ({ txt, fix });
+    const grupos = [];
+    const G2 = (t, items) => grupos.push([t, items]);
+    // ── numeración ──
+    let probs = []; try { probs = C.analizarNumeracion(m); } catch (e) {}
+    G2('Huecos en la numeración de apoyos', probs.filter(g => g.faltan.length).map(g => it(`${g.cuadro > 1 ? 'Cuadro ' + g.cuadro + ' · ' : ''}${g.salida == null ? 'Numeración del cuadro' : C.salName(g.salida)}: faltan ${g.faltan.join(', ')}`, `<span class="fx"><button class="peq" data-fix="huecos" data-cu="${g.cuadro}" data-sa="${g.salida == null ? '' : g.salida}">Quitar huecos (renumerar)</button></span>`)));
+    G2('Números de apoyo repetidos', probs.filter(g => g.repetidos.length).map(g => it(`${g.salida == null ? 'Cuadro ' + g.cuadro : C.salName(g.salida)}: ${g.repetidos.join(', ')} repetido${g.repetidos.length === 1 ? '' : 's'}`, `<span class="fx"><button class="sec peq" data-fix="ir" data-id="numeracion">Cambiar el número</button></span>`)));
+    // ── INICIO / FIN ──
+    const sinIni = filas.filter(r => vacio(r.inicio) && (vacio(r.fin) || !ptC || !r.node || !r.node.coords || C.haversine(ptC, r.node.coords) > 80));
+    G2('Falta INICIO (vacío se toma como que sale del PT)', sinIni.map(r => it(nomF(r) + (ptC && r.node && r.node.coords && !vacio(r.fin) ? ` — está a ${Math.round(C.haversine(ptC, r.node.coords))} m del PT: ¿de qué apoyo sale?` : ''), fxIniFin(r))));
+    G2('Falta FIN', filas.filter(r => vacio(r.fin)).map(r => it(nomF(r), fxIniFin(r, numV(r.apoyo)))));
+    G2('FIN distinto del propio apoyo (el FIN de un apoyo es siempre su número)', filas.filter(r => numV(r.fin) != null && numV(r.apoyo) != null && numV(r.fin) !== numV(r.apoyo)).map(r => it(`${nomF(r)} — acaba en el ${numV(r.fin)}; debe acabar en el ${numV(r.apoyo)}`, fxIniFin(r, numV(r.apoyo)))));
+    G2('Empieza y acaba en el mismo apoyo', filas.filter(r => numV(r.inicio) != null && (numV(r.inicio) === numV(r.fin) || numV(r.inicio) === numV(r.apoyo))).map(r => it(`${nomF(r)} — va del ${numV(r.inicio)} al ${numV(r.fin) != null ? numV(r.fin) : numV(r.apoyo)}`, fxIniFin(r, numV(r.apoyo)))));
+    // INICIO que no es ningún apoyo del centro
+    const numsCu = new Set(m.nodes.filter(n => !n.esPT).map(n => n.apoyo));
+    G2('INICIO que no corresponde a ningún apoyo', filas.filter(r => numV(r.inicio) && !numsCu.has(numV(r.inicio))).map(r => it(`${nomF(r)} — INICIO ${numV(r.inicio)}, y no hay ningún apoyo ${numV(r.inicio)}`, fxIniFin(r))));
+    // tramos demasiado largos: casi siempre un INICIO equivocado
+    G2('Tramos muy largos (más de 120 m): ¿INICIO correcto?', m.tramos.filter(t => t.dist != null && t.dist > 120 && t.row).map(t => it(`${nomF(t.row)} — ${Math.round(t.dist)} m desde ${t.a.esPT ? 'el PT' : 'el apoyo ' + t.a.apoyo}`, fxIniFin(t.row))));
+    G2('Apoyos sin coordenadas', filas.filter(r => r === (r.node || {}).row && !(r.node && r.node.coords)).map(r => it(nomF(r) + ' — no se puede dibujar ni medir', '')));
+    // ── SECCIONES: la de su salida y la de cada salida que pasa por el apoyo ──
+    let fs = []; try { fs = C.filasSecciones(m); } catch (e) {}
+    const secFalta = [], secRara = [];
+    fs.forEach(f => {
+      const partes = String(f.r.seccion == null ? '' : f.r.seccion).trim().split(/\s*\/\s*/);
+      const sal = [f.salida].concat(f.compartidas.map(c => c.salida));
+      sal.forEach((sa, p) => {
+        const v = partes[p] || '';
+        if (!v) secFalta.push(it(`${nomF(f.r)} — falta la sección de la ${C.salName(sa)}${p ? ' (va también por este apoyo)' : ''}`, fxSecc(f.r, p, '')));
+        else if (!C.SECCIONES.includes(C.normSeccion(v))) secRara.push(it(`${nomF(f.r)} — ${C.salName(sa)}: «${v}» no es una sección conocida`, fxSecc(f.r, p, v)));
+      });
+    });
+    G2('Falta SECCIÓN', secFalta);
+    G2('Secciones que no son de la lista', secRara);
+    G2('Observaciones que nombran otra salida pero el apoyo no tiene tramo que llegue a él', (estado.obsSinTramo || []).map(x => it(x, `<span class="fx"><button class="sec peq" data-fix="secciones">Añadir la salida en «Secciones»</button></span>`)));
+    G2('Otros avisos de la tabla', (m.avisos || []).filter(a => !/^Tramo compartido/.test(a) && !/INICIO no existe/.test(a)).map(a => it(a, '')));
     // ── fotos ──
     let ph = null;
     if (estado.fotos.length && estado.ctFotos) {
       ph = C.asociarFotos(m, estado.fotos.map(f => f.nombre), { sufijo1EsCGP: $('chkSuf1').checked });
-      grupos.push(
-        ['Fotos que no se han podido renombrar', estado.fotos.filter(f => f.campo && (f.campo.estado === 'ignorado' || f.campo.estado === 'omitido')).map(f => `${f.crudo} — ${f.campo.motivo}`)],
-        ['Fotos que no encajan con ningún apoyo o defecto', ph.huerfanas.map(x => x.nombre + ' — ' + x.motivo)],
-        ['Apoyos sin ninguna foto', m.nodes.filter(n => !n.fotos.length && !(n.fotosCGP || []).length).map(nom)],
-        ['Defectos sin foto', m.defectos.filter(d => !d.fotos.length).map(d => `${d.codigo} en ${nom(d.node)}`)],
-        ['Apoyos con CGP/CPM sin foto de la CGP/CPM', m.nodes.filter(n => n.cgp && !(n.fotosCGP || []).length).map(nom)]);
+      const optAp = () => `<select class="fx-ap"><option value="">¿De qué apoyo es?</option>${m.nodes.map(n => `<option value="${n.code}">${esc(nom(n))}</option>`).join('')}</select>`;
+      const fotoDe = nombre => estado.fotos.find(f => f.nombre === nombre);
+      const subir = (tipo, code, cod, inst) => `<span class="fx"><button class="sec peq" data-fix="subir" data-tipo="${tipo}" data-code="${code}" data-cod="${cod || ''}" data-inst="${inst || ''}">Añadir foto…</button></span>`;
+      const hayRep = (gruposRepetidas() || []).some(g => !g.fotos.some(f => f.descartadaPor));
+      G2('Fotos que no se han podido renombrar', estado.fotos.filter(f => f.campo && (f.campo.estado === 'ignorado' || f.campo.estado === 'omitido')).map(f => it(`${f.crudo} — ${f.campo.motivo}`, `<span class="fx">${hayRep ? '<button class="sec peq" data-fix="ir" data-id="repetidas">Elegir la repetida</button>' : ''}<button class="sec peq" data-fix="descartar" data-crudo="${esc(f.crudo)}">Descartar esta foto</button></span>`)));
+      G2('Fotos que no encajan con ningún apoyo o defecto', ph.huerfanas.map(x => { const f = fotoDe(x.nombre); return it(x.nombre + ' — ' + x.motivo, f ? `<span class="fx">${optAp()}<button class="peq" data-fix="asignar" data-crudo="${esc(f.crudo)}">Asignar</button><button class="sec peq" data-fix="descartar" data-crudo="${esc(f.crudo)}">Descartar</button></span>` : ''); }));
+      G2('Apoyos sin ninguna foto', m.nodes.filter(n => !n.fotos.length && !(n.fotosCGP || []).length).map(n => it(nom(n), subir('general', n.code))));
+      G2('Defectos sin foto', m.defectos.filter(d => !d.fotos.length).map(d => it(`${d.codigo}${d.inst ? '_' + d.inst : ''} en ${nom(d.node)}`, subir('def', d.node.code, d.codigo, d.inst))));
+      G2('Apoyos con CGP/CPM sin foto de la CGP/CPM', m.nodes.filter(n => n.cgp && !(n.fotosCGP || []).length).map(n => it(nom(n), subir('cgp', n.code))));
     }
     const mal = grupos.filter(g => g[1].length);
+    estado.compMal = mal.reduce((a, g) => a + g[1].length, 0);
     setTimeout(contarTextos, 0);
     const quit = (estado.obsQuitadas || []).length ? `<div class="info" style="margin-bottom:6px">Quitadas porque la observación habla de alumbrado, telecomunicaciones u otros cables: ${estado.obsQuitadas.map(esc).join(' · ')}.</div>` : '';
     const anad = (estado.obsAnadidas || []).length ? `<div class="caja-info" style="margin:0 0 10px">Salidas compartidas leídas de las observaciones y añadidas: ${estado.obsAnadidas.map(esc).join(' · ')}. Ponles su sección en «Secciones de los apoyos».</div>` : '';
     const fotosTxt = ph ? ` (${ph.asociadas} de ${ph.total} fotos asociadas)` : '';
+    const lista = items => `<ul class="av fixes">${items.map(x => `<li>${esc(x.txt)}${x.fix ? `<div class="fixw">${x.fix}</div>` : ''}</li>`).join('')}</ul>`;
+    // conserva qué grupos estaban abiertos o cerrados
+    const abiertos = {}; zona.querySelectorAll('details[data-g]').forEach(d => { abiertos[d.dataset.g] = d.open; });
     zona.innerHTML = quit + anad + (mal.length
-      ? `<div class="alerta"><div class="al-tit">Comprobación antes de generar el KMZ${fotosTxt}: ${mal.length} punto${mal.length === 1 ? '' : 's'} que revisar</div>` + mal.map(([t, l]) => `<details${l.length <= 8 ? ' open' : ''}><summary>${t} <span class="cuenta">${l.length}</span></summary>${listaAvisos(l, '')}</details>`).join('') + '</div>'
-      : `<div class="ok-box">Comprobación: numeración, INICIO, FIN y SECCIÓN completos, sin observaciones de apoyos compartidos${ph ? `; las ${ph.total} fotos encajan y todos los apoyos, defectos y CGP/CPM tienen foto` : ''}.</div>` + '');
+      ? `<div class="alerta"><div class="al-tit">Comprobación antes de generar el KMZ${fotosTxt}: ${estado.compMal} cosa${estado.compMal === 1 ? '' : 's'} que revisar</div><div class="info" style="margin-bottom:6px">Puedes corregir cada una desde aquí mismo.</div>` + mal.map(([t, l]) => `<details data-g="${esc(t)}"${(t in abiertos ? abiertos[t] : l.length <= 10) ? ' open' : ''}><summary>${t} <span class="cuenta">${l.length}</span></summary>${lista(l)}</details>`).join('') + '</div>'
+      : `<div class="ok-box">Comprobación: numeración, INICIO, FIN y secciones de todas las salidas correctos${ph ? `; las ${ph.total} fotos encajan y todos los apoyos, defectos y CGP/CPM tienen foto` : ''}.</div>`);
     if (!estado.fotos.length && (C.splitTable($('txtMain').value).length)) zona.insertAdjacentHTML('beforeend', '<div class="alerta"><div class="al-tit">No hay fotos cargadas</div>Sube el ZIP de fotos de posiciones (y el de defectos si hay). Si has recargado la página, hay que volver a subirlos: las fotos no se guardan en el navegador.</div>');
-    return mal.length;
+    return estado.compMal;
+  }
+  // arreglos desde los avisos
+  function guardarMain(txt) { $('txtMain').value = txt; lsSet(LS.main, txt); $('txtMain').dispatchEvent(new Event('input')); }
+  function filaPorIdx(idx) { const m = modeloDesdeTablas(); return { m, r: m.filas.find(r => r.idxRaw === +idx) }; }
+  const horaFx = () => { const d = new Date(); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(x => String(x).padStart(2, '0')).join(''); };
+  $('comprobacion').addEventListener('change', e => {
+    if (e.target.classList.contains('fx-sec') && e.target.value === '__otra') {
+      const v = prompt('Sección (por ejemplo RZ95 o 3X95/54,6 AL):', ''); if (v && v.trim()) { const o = document.createElement('option'); o.value = v.trim(); o.textContent = v.trim(); e.target.insertBefore(o, e.target.lastElementChild); e.target.value = v.trim(); } else e.target.value = '';
+    }
+  });
+  $('comprobacion').addEventListener('click', async e => {
+    const b = e.target.closest('[data-fix]'); if (!b) return;
+    const fx = b.dataset.fix, cont = b.closest('li') || b.parentElement;
+    if (fx === 'ifin') {
+      const { m, r } = filaPorIdx(b.dataset.idx); if (!r) return;
+      let ini = cont.querySelector('.fx-ini').value.trim(), fin = cont.querySelector('.fx-fin').value.trim();
+      if (ini === '0' || /^PT$/i.test(ini)) ini = '';
+      if (fin && ini && ini === fin) { alert('INICIO y FIN no pueden ser el mismo apoyo.'); return; }
+      guardarMain(C.editarTabla($('txtMain').value, m, [{ r, inicio: ini, fin }]));
+    } else if (fx === 'secc') {
+      const { m, r } = filaPorIdx(b.dataset.idx); if (!r) return;
+      const v = cont.querySelector('.fx-sec').value; if (!v || v === '__otra') { alert('Elige la sección.'); return; }
+      const p = +b.dataset.p, partes = String(r.seccion == null ? '' : r.seccion).trim().split(/\s*\/\s*/);
+      while (partes.length <= p) partes.push('');
+      partes[p] = v;
+      guardarMain(C.editarTabla($('txtMain').value, m, [{ r, seccion: partes.join(' / ') }]));
+    } else if (fx === 'huecos') {
+      const m = modeloDesdeTablas(), prop = C.propuestaCompactar(m, +b.dataset.cu, b.dataset.sa === '' ? null : +b.dataset.sa);
+      if (prop.length) aplicarRenumeracion(m, prop);
+    } else if (fx === 'secciones') {
+      $('detSecc').open = true; $('detSecc').dispatchEvent(new Event('toggle')); irA('blkComp');
+    } else if (fx === 'ir') {
+      irA(b.dataset.id);
+    } else if (fx === 'descartar') {
+      const f = estado.fotos.find(x => x.crudo === b.dataset.crudo); if (!f) return;
+      f.descartadaPor = 'a mano'; estado.descartadas.push(f); estado.fotos = estado.fotos.filter(x => x !== f);
+      renombrarCampo(); pintarFotos(); comprobar();
+    } else if (fx === 'asignar') {
+      const f = estado.fotos.find(x => x.crudo === b.dataset.crudo), code = cont.querySelector('.fx-ap').value;
+      if (!f || !code) { alert('Elige el apoyo.'); return; }
+      const nf = nuevaFoto(`${code}.Imagen general 9.${horaFx()}.jpg`, f.leerOriginal, f.origen || 'pos');
+      estado.fotos[estado.fotos.indexOf(f)] = nf;
+      renombrarCampo(); pintarFotos(); comprobar();
+    } else if (fx === 'subir') {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+      inp.onchange = () => {
+        const file = inp.files[0]; if (!file) return;
+        const { tipo, code, cod, inst } = b.dataset, t = horaFx();
+        const nombre = tipo === 'cgp' ? `${code}.Imagen CGP-CGM 1.${t}.jpg` : tipo === 'def' ? `${code}${cod}${inst ? '_' + inst : ''}.Imagen1.${t}.jpg` : `${code}.Imagen general 9.${t}.jpg`;
+        estado.fotos.push(nuevaFoto(nombre, async () => new Uint8Array(await file.arrayBuffer()), tipo === 'def' ? 'def' : 'pos'));
+        renombrarCampo(); pintarFotos(); comprobar();
+      };
+      inp.click();
+    }
+  });
+  // lleva a un bloque, dentro del modo guiado o en la página
+  function irA(id) {
+    const el = $(id); if (!el) return;
+    const caja = el.closest('#wiz') ? $('wizCuerpo') : null;
+    if (caja) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    else { const alto = 12; window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - alto, behavior: 'smooth' }); }
+    el.classList.add('guia-foco'); setTimeout(() => el.classList.remove('guia-foco'), 2500);
   }
   function contarTextos() { try { if (!$('detTextos').open) { const n = $('txtMain').value.trim() ? textosDeTablas().filter(g => g.rev.cambios.some(c => c.tipo !== 'formato')).length : 0; $('nTextos').innerHTML = n ? `<span class="cuenta">${n}</span>` : ''; } else pintarTextos(); } catch (e) {} }
   function comprobarLuego() { clearTimeout(estado.tComp2); estado.tComp2 = setTimeout(comprobar, 400); }
@@ -1312,6 +1402,7 @@
     await usarCaptura(f);
   });
   async function usarCaptura(f) {
+    estado.capturaFile = f;
     try {
       const bmp = await createImageBitmap(f);
       const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
@@ -2067,7 +2158,7 @@
     ['txtMain', 'txtDef'].forEach(id => $(id).dispatchEvent(new Event('input')));
     const n = cambios.reduce((a, x) => a + x.g.refs.length, 0);
     pintarTextos();
-    if (G.activo) G.notas.push(`ortografía: ${cambios.length} texto${cambios.length === 1 ? '' : 's'} corregido${cambios.length === 1 ? '' : 's'}`);
+    if (W.activo) nota(`ortografía: ${cambios.length} texto${cambios.length === 1 ? '' : 's'} corregido${cambios.length === 1 ? '' : 's'}`);
     $('resTextos').innerHTML = `<div class="ok-box">${cambios.length} texto${cambios.length === 1 ? '' : 's'} corregido${cambios.length === 1 ? '' : 's'} en ${n} celda${n === 1 ? '' : 's'}.</div>`;
     return n;
   }
@@ -2075,203 +2166,224 @@
   $('textos').addEventListener('change', e => { if (e.target.id === 'txTildes') { lsSet(LS_TILDES, e.target.checked ? 'si' : 'no'); pintarTextos(); } });
   $('detTextos').addEventListener('toggle', () => { if ($('detTextos').open) pintarTextos(); });
 
-  // ───────── MODO GUIADO: la app recorre cada centro paso a paso, hace sola lo seguro y se para donde hace falta ─────────
-  // Hace sola: correcciones de AppSheet sin choques, quitar huecos de numeración, salidas de las observaciones, KMZ,
-  // ANEXO III con el KMZ que subas (o el generado) y la carpeta final. Se para en: fotos repetidas, choques de AppSheet,
-  // números repetidos, avisos de la comprobación, la captura del ANEXO I (siempre la tuya) y los datos del documento.
-  const G = { activo: false, cola: [], i: 0, paso: 0, saltar: {}, hecho: {}, notas: [], resumen: [], solo: false };
+  // ───────── MODO GUIADO: pantallas paso a paso (Atrás / Siguiente) ─────────
+  // Reutiliza los bloques de la página: en cada pantalla se llevan al asistente y al salir vuelven a su sitio.
+  const W = { activo: false, modo: null, cola: [], ci: 0, paso: 0, notas: {}, hechos: {} };
   const espera = ms => new Promise(r => setTimeout(r, ms));
   async function hasta(cond, ms) { const t0 = Date.now(); while (Date.now() - t0 < (ms || 60000)) { if (cond()) return true; await espera(200); } return false; }
   async function sinConfirmar(fn) { const c = window.confirm; window.confirm = () => true; try { return await fn(); } finally { window.confirm = c; } }
-  function foco(id) {
-    const el = $(id); if (!el) return;
-    // debajo del panel del asistente, que se queda fijo arriba
-    const alto = $('guia').hidden ? 0 : $('guia').getBoundingClientRect().height + 24;
-    window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - alto, behavior: 'smooth' });
-    el.classList.add('guia-foco'); setTimeout(() => el.classList.remove('guia-foco'), 3500);
+  const wizHtml = `<div class="wiz" id="wiz" hidden>
+    <div class="wiz-top"><div class="wiz-tit"><b id="wizTit">Modo guiado</b><span id="wizSub"></span></div><button class="sec peq" id="wizSalir">Salir</button></div>
+    <div class="wiz-prog" id="wizProg"></div>
+    <div class="wiz-cuerpo" id="wizCuerpo"><div class="wiz-int" id="wizIntro"></div><div id="wizSlot"></div></div>
+    <div class="wiz-pie"><button class="sec" id="wizAtras">Atrás</button><span class="info" id="wizEstado"></span><button id="wizSig">Siguiente</button></div></div>`;
+  document.body.insertAdjacentHTML('beforeend', wizHtml);
+  const sitio = new Map();
+  function mover(ids) {
+    devolver();
+    ids.forEach(id => { const el = $(id); if (!el) return; const ph = document.createComment('wiz:' + id); el.parentNode.insertBefore(ph, el); sitio.set(el, ph); $('wizSlot').appendChild(el); });
   }
-  const ctG = () => G.solo ? (() => { try { return modeloDesdeTablas().ct; } catch (e) { return '—'; } })() : G.cola[G.i];
-  // Cada paso devuelve: true (hecho, sigue) · { pausa: texto, foco: id, seguir: bool } (necesita a la persona)
-  const PASOS_G = [
-    { id: 'abrir', t: 'Abrir el centro', run: async () => {
-      if (!G.solo) await abrirCentro(G.cola[G.i]);
-      await espera(400); return true;
-    } },
-    { id: 'fotos', t: 'Fotos', run: async () => {
-      if (estado.fotos.length) { G.notas.push(`${estado.fotos.length} fotos`); return true; }
-      return { pausa: 'Este centro no tiene fotos: no estaban en los ZIP que subiste. Súbelas en «Fotos y KMZ» (o en la zona de varios centros) y pulsa <b>Continuar</b>, o sigue sin fotos.', foco: 'paso1', seguir: true };
-    } },
-    { id: 'appsheet', t: 'Correcciones de AppSheet', run: async () => {
-      revisarTablas();
-      const r = estado.revPendiente; if (!r) return true;
-      const dudoso = r.cambios.some(c => c.conflicto || !c.despues) || (r.revisar || []).length;
-      if (dudoso) return { pausa: `Hay correcciones de AppSheet con <b>choques o dudas</b> (en rojo o en «Revisa a mano»). Revisa los valores propuestos, corrígelos si hace falta y pulsa <b>Aplicar correcciones</b>; luego <b>Continuar</b>.`, foco: 'revAppsheet' };
-      await sinConfirmar(() => aplicarRevision()); await espera(700);
-      if (estado.revPendiente) return { pausa: 'No he podido aplicar las correcciones de AppSheet solas. Revísalas y pulsa <b>Aplicar correcciones</b>.', foco: 'revAppsheet' };
-      G.notas.push(`${r.cambios.length} correcciones de AppSheet aplicadas`); return true;
-    } },
-    { id: 'textos', t: 'Ortografía', run: async () => {
-      if (G.saltar.textosVisto) return true; // ya te los enseñé: lo que dejaste sin cambiar se queda así
-      $('detTextos').open = true; const n = pintarTextos();
-      if (!n) { $('detTextos').open = false; return true; }
-      G.saltar.textosVisto = true;
-      return { pausa: `He encontrado <b>${n} texto${n === 1 ? '' : 's'} con posibles faltas</b> en observaciones o descripciones de defectos. Revisa las propuestas, desmarca lo que no quieras y pulsa <b>Aplicar correcciones de textos</b>; luego <b>Continuar</b>. Si no quieres cambiar nada, <b>Seguir igualmente</b>.`, foco: 'detTextos', seguir: true };
-    } },
-    { id: 'repetidas', t: 'Fotos repetidas', run: async () => {
-      renombrarCampo(); pintarFotos(); pintarRepetidas();
-      const pend = (gruposRepetidas() || []).filter(g => !g.fotos.some(f => f.descartadaPor)).length;
-      if (!pend) return true;
-      return { pausa: `Hay <b>${pend} foto${pend === 1 ? '' : 's'} repetida${pend === 1 ? '' : 's'}</b> (el técnico la hizo dos veces). Elige en cada una la que se queda y pulsa <b>Continuar</b>.`, foco: 'repetidas' };
-    } },
-    { id: 'numeracion', t: 'Numeración', run: async () => {
-      let m = modeloDesdeTablas(), probs = C.analizarNumeracion(m);
-      if (probs.some(g => g.repetidos.length)) return { pausa: 'Hay <b>números de apoyo repetidos</b>. Corrígelos con «Cambiar el número o la salida de un apoyo» (o en la tabla) y pulsa <b>Continuar</b>.', foco: 'numeracion', seguir: true };
-      let n = 0;
-      for (const g of probs.filter(x => x.faltan.length)) {
-        m = modeloDesdeTablas();
-        const prop = C.propuestaCompactar(m, g.cuadro, g.salida); if (!prop.length) continue;
-        await sinConfirmar(() => aplicarRenumeracion(m, prop)); n += prop.length; await espera(300);
+  function devolver() { sitio.forEach((ph, el) => { if (ph.parentNode) { ph.parentNode.insertBefore(el, ph); ph.remove(); } }); sitio.clear(); }
+  const ctW = () => W.modo === 'lote' ? W.cola[W.ci] : (() => { try { return modeloDesdeTablas().ct; } catch (e) { return ''; } })();
+  const nota = t => { const k = ctW() || '—'; (W.notas[k] = W.notas[k] || []).push(t); };
+  const pregunta = (tit, html, ops) => preguntar(tit, html, ops);
+  // ── pantallas generales ──
+  const P_MODO = { id: 'modo', t: 'Cómo vas a trabajar', entrar() {
+      $('wizIntro').innerHTML = `<p class="sub">¿Vas a sacar un centro o varios a la vez?</p>
+        <div class="wiz-opc"><label class="wiz-card${W.modo === 'centro' ? ' on' : ''}"><input type="radio" name="wModo" value="centro"${W.modo === 'centro' ? ' checked' : ''}><b>Un centro</b><span>Pegas o cargas sus tablas de posiciones y defectos y subes sus ZIP de fotos.</span></label>
+        <label class="wiz-card${W.modo === 'lote' ? ' on' : ''}"><input type="radio" name="wModo" value="lote"${W.modo === 'lote' ? ' checked' : ''}><b>Varios centros (lote)</b><span>Subes el Excel de AppSheet con varios centros y los ZIP con todas sus fotos; eliges cuáles sacar y la app los recorre uno detrás de otro.</span></label></div>`;
+      mover([]);
+    }, async salir() { const v = (document.querySelector('input[name=wModo]:checked') || {}).value; if (!v) { alert('Elige una de las dos opciones.'); return false; } W.modo = v; return true; } };
+  const P_DATOS = { id: 'datos', t: 'Tablas y fotos', entrar() {
+      if (W.modo === 'lote') {
+        $('wizIntro').innerHTML = '<p class="sub">Sube el <b>Excel de AppSheet</b> (con la hoja de posiciones y la de defectos) y los <b>ZIP de fotos</b> de posiciones y de defectos. Luego marca los centros que quieres sacar: vienen marcados los cerrados en AppSheet.</p>';
+        mover(['lote']);
+      } else {
+        $('wizIntro').innerHTML = '<p class="sub">Pega las tablas de AppSheet (o carga el archivo) y sube los <b>ZIP de fotos</b> de posiciones y de defectos.</p>';
+        mover(['blkTablas', 'blkFotosZip', 'blkFotosInfo']);
       }
-      if (n) G.notas.push(`numeración: ${n} apoyo${n === 1 ? '' : 's'} renumerado${n === 1 ? '' : 's'} para quitar huecos (se puede deshacer)`);
-      return true;
-    } },
-    { id: 'comprobar', t: 'Comprobación', run: async () => {
-      await espera(500); // salidas leídas de las observaciones
-      if ((estado.obsAnadidas || []).length) G.notas.push(`salidas compartidas de las observaciones: ${estado.obsAnadidas.length}`);
-      const n = comprobar();
-      if (!n) return true;
-      $('detSecc').open = true; $('detSecc').dispatchEvent(new Event('toggle'));
-      return { pausa: `La comprobación tiene <b>${n} punto${n === 1 ? '' : 's'} que revisar</b> (INICIO/FIN, secciones, fotos…). Corrígelos en las tablas o en «Secciones de los apoyos» y pulsa <b>Continuar</b>, o <b>Seguir igualmente</b> si está bien así.`, foco: 'comprobacion', seguir: true };
-    } },
-    { id: 'kmz', t: 'Generar el KMZ', run: async () => {
-      estado.kmzGenerado = null;
-      await sinConfirmar(() => generarKmz(true));
-      if (!estado.kmzGenerado) return { pausa: 'No se ha podido generar el KMZ: mira el mensaje en «Fotos y KMZ».', foco: 'res1', seguir: false };
-      G.notas.push(`KMZ descargado${estado.sinOriginales || !estado.fotos.length ? '' : ' (y FOTOS ORIGINALES)'}`);
-      return true;
-    } },
-    { id: 'captura', t: 'Captura del ANEXO I', run: async () => {
-      if (estado.captura) return true;
-      const ct = ctG();
-      return { pausa: `Abre <b>ANEXO I - ${esc(ct)}.kmz</b> (recién descargado) en Google Earth, haz la captura y <b>súbela en «Captura del ANEXO I»</b>. Si cambias algo del KMZ en Google Earth, sube también el KMZ modificado. Luego pulsa <b>Continuar</b>.`, foco: 'paso2' };
-    } },
-    { id: 'anexo3', t: 'ANEXO III', run: async () => {
-      if (!estado.kmzModificado) { estado.kmzModificado = estado.kmzGenerado; G.notas.push('ANEXO III con el KMZ generado (no subiste uno modificado)'); }
-      else if (estado.kmzModificado !== estado.kmzGenerado) G.notas.push('ANEXO III con tu KMZ modificado');
-      actualizarBtnExcel(); await prepararFotos(true);
-      estado.anexo3 = null; $('res2').innerHTML = '';
-      $('btnExcel').click();
-      await hasta(() => estado.anexo3 || $('res2').querySelector('.err-box'), 60000);
-      if (!estado.anexo3) return { pausa: 'No se ha podido generar el ANEXO III: mira el mensaje del paso 2.', foco: 'res2' };
-      const av = $('res2').querySelector('.alerta');
-      if (av && !G.saltar.anexo3) return { pausa: 'El ANEXO III tiene <b>avisos</b> (mira el paso 2: suelen ser diferencias entre el KMZ y la tabla). Si está bien, pulsa <b>Seguir igualmente</b>; si cambias algo, pulsa <b>Continuar</b> para volver a generarlo.', foco: 'res2', seguir: true };
-      return true;
-    } },
-    { id: 'datos', t: 'Datos del documento', run: async () => {
-      await espera(600); // la dirección se busca con retardo
-      const falta = [];
-      if (!$('p3Fecha').value) falta.push('la fecha');
-      if (!$('p3Dir').value.trim()) falta.push('la dirección');
-      if (!$('p3Pob').value.trim()) falta.push('la población');
-      if (esCert() && !$('p3Tec').value.trim()) falta.push('el técnico de campo');
-      if (!falta.length) return true;
-      return { pausa: `Para el ${esCert() ? 'Certificado' : 'Informe'} falta <b>${falta.join(', ')}</b>. Rellénalo en el paso 3 y pulsa <b>Continuar</b>.`, foco: 'paso3' };
-    } },
-    { id: 'carpeta', t: 'Carpeta final', run: async () => {
-      const antes = $('res3').innerHTML; $('res3').innerHTML = '';
-      await sinConfirmar(async () => { $('btnCarpetaFinal').click(); await hasta(() => $('res3').querySelector('.ok-box, .err-box'), 120000); });
-      if (!$('res3').querySelector('.ok-box')) { if (!$('res3').innerHTML) $('res3').innerHTML = antes; return { pausa: 'No se ha podido preparar la carpeta final: mira el mensaje del paso 3.', foco: 'paso3' }; }
-      G.notas.push(`carpeta ${ctG()}.zip descargada`);
-      return true;
-    } },
-  ];
-  function pintarGuia(estadoTxt) {
-    const z = $('guia'); z.hidden = !G.activo; if (!G.activo) return;
-    if (G.fase === 'inicio') {
-      const L = estado.lote, nSel = L ? L.centros.filter(c => c.sel !== false).length : 0;
-      const hayTabla = !!$('txtMain').value.trim();
-      z.innerHTML = `<div class="guia-cab"><b>Modo guiado</b><span class="info">La app hace sola lo seguro y se para donde te necesita.</span><button class="sec peq" id="gSalir">Salir</button></div>
-        <div class="drop" id="gDrop">Suelta aquí el <b>Excel de AppSheet</b> (uno o varios centros) y los <b>ZIP de fotos</b> (posiciones y defectos), todo a la vez<br><span class="info">o pulsa para elegirlos</span></div>
-        <input type="file" id="gFiles" multiple accept=".xlsx,.zip">
-        ${L ? `<div class="ok-box" style="margin-top:12px">${esc(L.archivo)}: <b>${L.centros.length}</b> centro${L.centros.length === 1 ? '' : 's'} · ${estado.loteFotos.length} fotos. Marca abajo, en «Varios centros», cuáles sacar (vienen marcados los cerrados en AppSheet). Seleccionados: <b>${nSel}</b>.</div>` : ''}
-        <div class="acciones">${L ? `<button id="gEmpezar"${nSel ? '' : ' disabled'}>Empezar con ${nSel} centro${nSel === 1 ? '' : 's'}</button>` : ''}${!L && hayTabla ? '<button id="gEmpezarActual">Empezar con el centro que tengo abierto</button>' : ''}</div>`;
-      return;
-    }
-    if (G.fase === 'fin') {
-      z.innerHTML = `<div class="guia-cab"><b>Modo guiado · terminado</b><button class="sec peq" id="gSalir">Cerrar</button></div>
-        <div class="scroll"><table><tr><th>Centro</th><th>Resultado</th><th>Lo que hizo la app</th></tr>${G.resumen.map(r => `<tr><td><b>${esc(r.ct)}</b></td><td>${r.ok ? '<span class="t-ok">✔ Carpeta descargada</span>' : `<span class="t-aviso">${esc(r.motivo || 'Saltado')}</span>`}</td><td class="info">${r.notas.map(esc).join(' · ')}</td></tr>`).join('')}</table></div>`;
-      return;
-    }
-    const total = G.solo ? 1 : G.cola.length, ct = ctG(), p = PASOS_G[G.paso];
-    z.innerHTML = `<div class="guia-cab"><b>Modo guiado</b><span>Centro <b>${G.i + 1}</b> de ${total} · <b>${esc(ct)}</b></span><span class="sp"></span><button class="sec peq" id="gSaltarCt">Saltar este centro</button><button class="sec peq" id="gSalir">Salir</button></div>
-      <div class="guia-pasos">${PASOS_G.map((x, k) => `<span class="gp${k < G.paso ? ' ok' : k === G.paso ? (G.pausa ? ' pausa' : ' act') : ''}">${k < G.paso ? '✔' : k === G.paso ? (G.pausa ? '●' : '▶') : '○'} ${esc(x.t)}</span>`).join('')}</div>
-      ${G.pausa ? `<div class="guia-msg">${G.pausa.pausa}</div><div class="acciones"><button id="gContinuar">Continuar</button>${G.pausa.seguir ? '<button class="sec" id="gSeguir">Seguir igualmente</button>' : ''}${G.pausa.foco ? '<button class="sec" id="gIr">Ir allí</button>' : ''}</div>`
-        : `<div class="guia-msg info">${esc(estadoTxt || (p ? p.t + '…' : ''))}</div>`}`;
-  }
-  async function correrGuia() {
-    if (G.corriendo) return; G.corriendo = true;
-    try {
-      while (G.activo && G.fase === 'centro') {
-        const p = PASOS_G[G.paso];
-        if (!p) { // centro terminado
-          G.resumen.push({ ct: ctG(), ok: true, notas: G.notas.slice() });
-          if (!G.solo) guardarCentroActual();
-          if (G.solo || G.i + 1 >= G.cola.length) { G.fase = 'fin'; pintarGuia(); break; }
-          G.i++; G.paso = 0; G.notas = []; G.saltar = {}; continue;
+    }, async salir() {
+      if (W.modo === 'lote') {
+        const sel = estado.lote ? estado.lote.centros.filter(c => c.sel !== false).map(c => c.ct) : [];
+        if (!sel.length) { alert(estado.lote ? 'Marca al menos un centro.' : 'Sube el Excel de AppSheet.'); return false; }
+        if (!estado.loteFotos.length) { const r = await pregunta('No hay fotos', 'No has subido ningún ZIP de fotos. Los KMZ saldrán sin fotos.', [{ v: 'no', t: 'Subir las fotos', principal: true }, { v: 'si', t: 'Seguir sin fotos', sec: true }]); if (r !== 'si') return false; }
+        if (JSON.stringify(sel) !== JSON.stringify(W.cola)) { W.cola = sel; W.ci = 0; W.abierto = null; }
+        return true;
+      }
+      if (!$('txtMain').value.trim()) { alert('Pega o carga la tabla de posiciones.'); return false; }
+      if (!estado.fotos.length) { const r = await pregunta('No hay fotos', 'No has subido el ZIP de fotos de posiciones. El KMZ saldrá sin fotos.', [{ v: 'no', t: 'Subir las fotos', principal: true }, { v: 'si', t: 'Seguir sin fotos', sec: true }]); if (r !== 'si') return false; }
+      W.cola = [null]; W.ci = 0; return true;
+    } };
+  // ── pantallas de cada centro ──
+  const huella = () => $('txtMain').value.length + '|' + $('txtDef').value.length + '|' + $('txtComp').value + '|' + estado.fotos.length + '|' + ($('txtMain').value.slice(-200));
+  const P_CENTRO = [
+    { id: 'appsheet', t: 'Correcciones de AppSheet', entrar() {
+        revisarTablas();
+        const r = estado.revPendiente;
+        $('wizIntro').innerHTML = r ? '<p class="sub">AppSheet ha dejado datos cruzados (VK, rutas de fotos, CT…). Revisa los valores propuestos, cámbialos si hace falta y pulsa <b>Aplicar correcciones</b>.</p>' : '<div class="ok-box">No hay correcciones de AppSheet que hacer.</div>';
+        mover(['revAppsheet']);
+      }, async salir() {
+        if (!estado.revPendiente) return true;
+        const r = await pregunta('Correcciones sin aplicar', 'No has aplicado las correcciones de AppSheet. Mientras no se apliquen, no se renombran las fotos ni se genera bien el KMZ.', [{ v: 'aplicar', t: 'Aplicarlas y seguir', principal: true }, { v: 'volver', t: 'Volver', sec: true }]);
+        if (r !== 'aplicar') return false;
+        await sinConfirmar(() => aplicarRevision()); await espera(500);
+        if (estado.revPendiente) { alert('No se han podido aplicar: revisa los valores en rojo.'); return false; }
+        nota('correcciones de AppSheet aplicadas'); return true;
+      } },
+    { id: 'textos', t: 'Ortografía', entrar() {
+        $('detTextos').open = true; const n = pintarTextos();
+        $('wizIntro').innerHTML = n ? `<p class="sub">He encontrado <b>${n} texto${n === 1 ? '' : 's'}</b> con posibles faltas o abreviaturas en observaciones y defectos. Desmarca lo que no quieras, corrige la propuesta si hace falta y pulsa <b>Aplicar correcciones de textos</b>.</p>` : '<div class="ok-box">No he encontrado faltas en los textos.</div>';
+        mover(['detTextos']);
+      }, async salir() {
+        const n = (estado.textos || []).filter(g => g.rev.cambios.some(c => c.tipo !== 'formato')).length;
+        if (!n || W.hechos['textos' + W.ci]) return true;
+        const r = await pregunta('Correcciones de textos sin aplicar', `Hay ${n} texto${n === 1 ? '' : 's'} con propuestas sin aplicar.`, [{ v: 'aplicar', t: 'Aplicar las marcadas y seguir', principal: true }, { v: 'no', t: 'Seguir sin cambiarlos', sec: true }, { v: 'volver', t: 'Volver', sec: true }]);
+        if (r === 'volver') return false;
+        if (r === 'aplicar') { aplicarTextos(); }
+        W.hechos['textos' + W.ci] = true; return true;
+      } },
+    { id: 'fotos', t: 'Fotos', entrar() {
+        renombrarCampo(); pintarFotos(); pintarRepetidas();
+        const pend = (gruposRepetidas() || []).filter(g => !g.fotos.some(f => f.descartadaPor)).length;
+        $('wizIntro').innerHTML = (estado.fotos.length ? '' : '<div class="alerta"><div class="al-tit">Este centro no tiene fotos</div>Súbelas aquí si las tienes.</div>') + (pend ? `<p class="sub">Hay <b>${pend} foto${pend === 1 ? '' : 's'} repetida${pend === 1 ? '' : 's'}</b>: elige en cada una la que se queda.</p>` : '<p class="sub">Revisa la lista de fotos renombradas. Puedes añadir más ZIP si falta alguno.</p>');
+        mover(['repetidas', 'blkFotosZip', 'blkFotosInfo', 'detFotos']);
+      }, async salir() {
+        const pend = (gruposRepetidas() || []).filter(g => !g.fotos.some(f => f.descartadaPor)).length;
+        if (!pend) return true;
+        const r = await pregunta('Fotos repetidas sin elegir', `Quedan ${pend} grupo${pend === 1 ? '' : 's'} de fotos repetidas sin elegir: la segunda no se renombra.`, [{ v: 'volver', t: 'Elegirlas', principal: true }, { v: 'si', t: 'Seguir igualmente', sec: true }]);
+        return r === 'si';
+      } },
+    { id: 'numeracion', t: 'Numeración', entrar() {
+        const p = C.analizarNumeracion(modeloDesdeTablas());
+        $('wizIntro').innerHTML = p.length ? '<p class="sub">Hay huecos o números repetidos. <b>Quitar huecos</b> renumera los apoyos (con sus VK, fotos, defectos e INICIO/FIN) y se puede deshacer. Aquí también puedes cambiar el número o la salida de un apoyo.</p>' : '<div class="ok-box">La numeración de los apoyos está bien.</div><p class="sub">Si hace falta, aquí puedes cambiar el número o la salida de un apoyo.</p>';
+        mover(['numeracion']);
+      }, async salir() {
+        const p = C.analizarNumeracion(modeloDesdeTablas()); if (!p.length) return true;
+        const r = await pregunta('Numeración con problemas', 'Todavía hay huecos o números repetidos.', [{ v: 'volver', t: 'Corregirlos', principal: true }, { v: 'si', t: 'Seguir igualmente', sec: true }]);
+        return r === 'si';
+      } },
+    { id: 'revision', t: 'INICIO, FIN y secciones', entrar() {
+        $('detSecc').open = true; $('detSecc').dispatchEvent(new Event('toggle'));
+        const n = comprobar();
+        $('wizIntro').innerHTML = n ? `<p class="sub">He encontrado <b>${n} cosa${n === 1 ? '' : 's'}</b> que revisar. Corrígelas desde cada aviso; la lista se actualiza sola. Debajo tienes las secciones de cada apoyo y las salidas compartidas.</p>` : '<p class="sub">INICIO, FIN, secciones y fotos correctos. Debajo puedes revisar las secciones y las salidas compartidas.</p>';
+        mover(['comprobacion', 'detSecc', 'blkComp']);
+      }, async salir() {
+        const n = comprobar(); if (!n) return true;
+        const r = await pregunta('Quedan cosas por revisar', `Quedan <b>${n}</b> aviso${n === 1 ? '' : 's'} en la comprobación.`, [{ v: 'volver', t: 'Revisarlos', principal: true }, { v: 'si', t: 'Seguir igualmente', sec: true }]);
+        if (r === 'si') nota(`comprobación: seguido con ${n} aviso${n === 1 ? '' : 's'}`);
+        return r === 'si';
+      } },
+    { id: 'kmz', t: 'KMZ', async entrar() {
+        $('wizIntro').innerHTML = '<p class="sub">Generando el KMZ…</p>';
+        mover(['blkKmz', 'res1']);
+        if (!estado.kmzGenerado || W.hKmz !== huella()) {
+          estado.kmzGenerado = null;
+          await sinConfirmar(() => generarKmz(true));
+          if (estado.kmzGenerado) { W.hKmz = huella(); nota('KMZ descargado'); }
         }
-        G.pausa = null; pintarGuia(p.t + '…');
-        let r;
-        try { r = G.saltar[p.id] ? true : await p.run(); } catch (e) { console.error(e); r = { pausa: 'Error: ' + esc(e.message), seguir: true }; }
-        if (!G.activo) break;
-        if (r === true) { G.paso++; continue; }
-        G.pausa = r; pintarGuia(); if (r.foco) foco(r.foco);
-        break; // espera a la persona
-      }
-    } finally { G.corriendo = false; }
+        $('wizIntro').innerHTML = estado.kmzGenerado ? `<p class="sub">KMZ generado y descargado (<b>ANEXO I - ${esc(ctW())}.kmz</b>). Ábrelo en Google Earth para hacer la captura. Si cambias algo en las tablas, vuelve a pulsar <b>Generar KMZ</b>.</p>` : '<div class="err-box">No se ha podido generar el KMZ: mira el mensaje de abajo.</div>';
+      }, async salir() { if (!estado.kmzGenerado) { alert('Genera primero el KMZ.'); return false; } return true; } },
+    { id: 'captura', t: 'Captura del ANEXO I', entrar() {
+        $('wizIntro').innerHTML = `<p class="sub">Abre <b>ANEXO I - ${esc(ctW())}.kmz</b> en Google Earth, haz la captura y súbela. Si cambias algo del KMZ en Google Earth (mover apoyos o defectos, fotos…), sube también el KMZ modificado; si no, se usa el generado.</p>`;
+        mover(['blkCaptura', 'blkKmzMod']);
+      }, async salir() {
+        if (!estado.captura) { alert('Sube la captura del ANEXO I para seguir.'); return false; }
+        if (!estado.kmzModificado) { estado.kmzModificado = estado.kmzGenerado; }
+        return true;
+      } },
+    { id: 'anexo3', t: 'ANEXO III', async entrar() {
+        $('wizIntro').innerHTML = '<p class="sub">Generando el ANEXO III…</p>';
+        mover(['blkFotosPick', 'blkExcel', 'res2']);
+        if (!estado.kmzModificado) estado.kmzModificado = estado.kmzGenerado;
+        const h = huella() + '|' + (estado.kmzModificado && estado.kmzModificado.name);
+        if (!estado.anexo3 || W.hA3 !== h) {
+          actualizarBtnExcel(); try { await prepararFotos(true); } catch (e) {}
+          estado.anexo3 = null; $('res2').innerHTML = '';
+          $('btnExcel').click();
+          await hasta(() => estado.anexo3 || $('res2').querySelector('.err-box'), 60000);
+          if (estado.anexo3) W.hA3 = h;
+        }
+        $('wizIntro').innerHTML = estado.anexo3 ? '<p class="sub">ANEXO III generado (va en la carpeta final). Revisa la foto de cada fila y los avisos; si cambias alguna foto, pulsa <b>Generar ANEXO III</b> otra vez.</p>' : '<div class="err-box">No se ha podido generar el ANEXO III: mira el mensaje de abajo.</div>';
+      }, async salir() { if (!estado.anexo3) { alert('Genera primero el ANEXO III.'); return false; } return true; } },
+    { id: 'documento', t: 'Documento y carpeta', async entrar() {
+        prepararPaso3(); await espera(400);
+        $('wizIntro').innerHTML = `<p class="sub">Revisa los datos del ${esCert() ? 'Certificado' : 'Informe'} y pulsa <b>Descargar carpeta final</b>: lleva el ANEXO I (KMZ y captura), ANEXO II, ANEXO III, el Word y las FOTOS.</p>`;
+        mover(['p3Vacio', 'p3Form']);
+      }, async salir() {
+        if (W.hechos['carpeta' + W.ci] === huella()) return true;
+        const r = await pregunta('Carpeta final sin descargar', 'Todavía no has descargado la carpeta final de este centro.', [{ v: 'bajar', t: 'Descargarla y seguir', principal: true }, { v: 'si', t: 'Seguir sin descargarla', sec: true }, { v: 'volver', t: 'Volver', sec: true }]);
+        if (r === 'volver') return false;
+        if (r === 'bajar') {
+          $('res3').innerHTML = '';
+          await sinConfirmar(async () => { $('btnCarpetaFinal').click(); await hasta(() => $('res3').querySelector('.ok-box, .err-box'), 120000); });
+          if (!$('res3').querySelector('.ok-box')) { alert('No se ha podido preparar la carpeta: mira el mensaje.'); return false; }
+        }
+        return true;
+      } },
+  ];
+  const P_FIN = { id: 'fin', t: 'Terminado', entrar() {
+      const cts = W.modo === 'lote' ? W.cola : [ctW()];
+      $('wizIntro').innerHTML = `<div class="ok-box">Has terminado ${cts.length === 1 ? 'el centro' : `los ${cts.length} centros`}.</div>
+        <div class="scroll"><table><tr><th>Centro</th><th>Carpeta</th><th>Notas</th></tr>${cts.map(ct => `<tr><td><b>${esc(ct)}</b></td><td>${W.hechos['ok' + ct] ? '<span class="t-ok">✔ Descargada</span>' : '<span class="t-aviso">Sin descargar</span>'}</td><td class="info">${(W.notas[ct] || []).map(esc).join(' · ')}</td></tr>`).join('')}</table></div>`;
+      mover([]);
+    }, async salir() { return true; } };
+  // la carpeta descargada (desde el botón o desde «Descargarla y seguir») se apunta
+  new MutationObserver(() => { if (W.activo && $('res3').querySelector('.ok-box')) { W.hechos['carpeta' + W.ci] = huella(); W.hechos['ok' + ctW()] = true; } }).observe($('res3'), { childList: true, subtree: true });
+  // orden: modo, datos, (pantallas de cada centro) × N, fin
+  const totalPasos = () => 2 + P_CENTRO.length * Math.max(1, W.cola.length) + 1;
+  function pantalla(i) {
+    if (i === 0) return { p: P_MODO }; if (i === 1) return { p: P_DATOS };
+    const k = i - 2, n = Math.max(1, W.cola.length);
+    if (k < P_CENTRO.length * n) return { p: P_CENTRO[k % P_CENTRO.length], ci: Math.floor(k / P_CENTRO.length) };
+    return { p: P_FIN };
   }
-  function salirGuia() { G.activo = false; G.fase = null; $('guia').hidden = true; $('btnGuia').classList.remove('on'); }
+  async function irPaso(i) {
+    const { p, ci } = pantalla(i);
+    // en lote, abre el centro que toca
+    if (ci != null && W.modo === 'lote' && W.abierto !== W.cola[ci]) {
+      $('wizEstado').textContent = 'Abriendo el centro ' + W.cola[ci] + '…';
+      // lo que no se guarda en el navegador (captura, KMZ, ANEXO III) se recuerda mientras dure el asistente, por si vuelves atrás
+      W.mem = W.mem || {};
+      if (W.abierto) W.mem[W.abierto] = { cap: estado.capturaFile, kmzG: estado.kmzGenerado, kmzM: estado.kmzModificado, a3: estado.anexo3, hKmz: W.hKmz, hA3: W.hA3 };
+      await abrirCentro(W.cola[ci]); W.abierto = W.cola[ci]; await espera(300);
+      const mm = W.mem[W.abierto];
+      if (mm) { estado.kmzGenerado = mm.kmzG; estado.kmzModificado = mm.kmzM; estado.anexo3 = mm.a3; W.hKmz = mm.hKmz; W.hA3 = mm.hA3; if (mm.cap) await usarCaptura(mm.cap); }
+    }
+    if (ci != null) W.ci = ci;
+    W.paso = i;
+    $('wizTit').textContent = p.t;
+    $('wizSub').innerHTML = ci != null ? `Centro <b>${W.ci + 1}</b> de ${Math.max(1, W.cola.length)} · <b>${esc(ctW())}</b>` : '';
+    const enCentro = ci != null;
+    $('wizProg').innerHTML = enCentro ? P_CENTRO.map(x => `<span class="gp${x === p ? ' act' : P_CENTRO.indexOf(x) < P_CENTRO.indexOf(p) ? ' ok' : ''}">${esc(x.t)}</span>`).join('') : [P_MODO, P_DATOS].map(x => `<span class="gp${x === p ? ' act' : ''}">${esc(x.t)}</span>`).join('');
+    $('wizAtras').disabled = i === 0;
+    const ultimo = p === P_FIN;
+    $('wizSig').textContent = ultimo ? 'Cerrar' : (p.id === 'documento' ? (W.ci + 1 < Math.max(1, W.cola.length) ? 'Siguiente centro' : 'Terminar') : 'Siguiente');
+    $('wizCuerpo').scrollTop = 0; $('wizEstado').textContent = '';
+    W.ocupado = true; $('wizSig').disabled = $('wizAtras').disabled = true;
+    try { await p.entrar(); } catch (e) { console.error(e); $('wizIntro').insertAdjacentHTML('beforeend', `<div class="err-box">${esc(e.message)}</div>`); }
+    W.ocupado = false; $('wizSig').disabled = false; $('wizAtras').disabled = i === 0;
+  }
+  $('wizSig').addEventListener('click', async () => {
+    if (W.ocupado) return;
+    const { p } = pantalla(W.paso);
+    if (p === P_FIN) { cerrarWiz(); return; }
+    W.ocupado = true; $('wizSig').disabled = true;
+    let ok = false; try { ok = await p.salir(); } catch (e) { console.error(e); alert(e.message); }
+    W.ocupado = false; $('wizSig').disabled = false;
+    if (!ok) return;
+    if (p === P_DATOS && W.modo === 'centro') W.cola = [null];
+    if (p.id === 'documento' && W.modo === 'lote') guardarCentroActual();
+    irPaso(W.paso + 1);
+  });
+  $('wizAtras').addEventListener('click', () => { if (W.ocupado || W.paso === 0) return; irPaso(W.paso - 1); });
+  function cerrarWiz() { devolver(); W.activo = false; $('wiz').hidden = true; document.body.classList.remove('con-wiz'); $('btnGuia').classList.remove('on'); }
+  $('wizSalir').addEventListener('click', () => { if (pantalla(W.paso).p === P_FIN || confirm('¿Salir del modo guiado? Lo que has hecho se queda en la página.')) cerrarWiz(); });
   $('btnGuia').addEventListener('click', () => {
-    if (G.activo) { if (confirm('¿Salir del modo guiado? Lo hecho se queda como está.')) salirGuia(); return; }
-    Object.assign(G, { activo: true, fase: 'inicio', cola: [], i: 0, paso: 0, saltar: {}, notas: [], resumen: [], solo: false, pausa: null });
-    $('btnGuia').classList.add('on'); pintarGuia(); window.scrollTo({ top: 0, behavior: 'smooth' });
+    W.activo = true; $('wiz').hidden = false; document.body.classList.add('con-wiz'); $('btnGuia').classList.add('on');
+    if (!W.empezado) { W.empezado = true; W.paso = 0; }
+    irPaso(W.paso);
   });
-  async function gArchivos(files) {
-    const xl = files.filter(f => /\.xlsx$/i.test(f.name)), zips = files.filter(f => /\.zip$/i.test(f.name));
-    if (!xl.length && !estado.lote) { alert('Sube también el Excel de AppSheet con las tablas de posiciones y defectos.'); return; }
-    $('gDrop').innerHTML = 'Leyendo…';
-    if (xl.length) { const ok = await cargarLote([xl[0]].concat(zips), true); if (!ok) { pintarGuia(); return; } }
-    else if (zips.length) await cargarFotosLote(zips, files);
-    pintarLote(); pintarGuia();
-  }
-  $('guia').addEventListener('click', async e => {
-    const id = e.target.closest('button, .drop') && e.target.closest('button, .drop').id;
-    if (id === 'gSalir') { if (G.fase === 'fin' || confirm('¿Salir del modo guiado? Lo hecho se queda como está.')) salirGuia(); return; }
-    if (id === 'gDrop') { $('gFiles').click(); return; }
-    if (id === 'gEmpezar' || id === 'gEmpezarActual') {
-      G.solo = id === 'gEmpezarActual';
-      G.cola = G.solo ? [] : estado.lote.centros.filter(c => c.sel !== false).map(c => c.ct);
-      if (!G.solo && !G.cola.length) return;
-      Object.assign(G, { fase: 'centro', i: 0, paso: 0, notas: [], saltar: {}, resumen: [] });
-      correrGuia(); return;
-    }
-    if (id === 'gContinuar') { correrGuia(); return; }
-    if (id === 'gSeguir') { const p = PASOS_G[G.paso]; if (p) { G.saltar[p.id] = true; G.notas.push(`${p.t}: seguido con avisos`); } correrGuia(); return; }
-    if (id === 'gIr') { if (G.pausa && G.pausa.foco) foco(G.pausa.foco); return; }
-    if (id === 'gSaltarCt') {
-      if (!confirm(`¿Saltar el centro ${ctG()}? Lo que hayas hecho en él se guarda y puedes retomarlo desde «Varios centros».`)) return;
-      G.resumen.push({ ct: ctG(), ok: false, motivo: 'Saltado en: ' + (PASOS_G[G.paso] || {}).t, notas: G.notas.slice() });
-      if (!G.solo) guardarCentroActual();
-      if (G.solo || G.i + 1 >= G.cola.length) { G.fase = 'fin'; pintarGuia(); return; }
-      G.i++; G.paso = 0; G.notas = []; G.saltar = {}; G.pausa = null; correrGuia();
-    }
-  });
-  $('guia').addEventListener('change', e => { if (e.target.id === 'gFiles') { const f = [...e.target.files]; e.target.value = ''; gArchivos(f); } });
-  $('guia').addEventListener('dragover', e => { const d = e.target.closest('#gDrop'); if (d) { e.preventDefault(); d.classList.add('on'); } });
-  $('guia').addEventListener('dragleave', e => { const d = e.target.closest('#gDrop'); if (d) d.classList.remove('on'); });
-  $('guia').addEventListener('drop', e => { const d = e.target.closest('#gDrop'); if (!d) return; e.preventDefault(); d.classList.remove('on'); gArchivos([...e.dataTransfer.files]); });
-  // la lista de centros del lote cambia la selección: el botón «Empezar con N» se actualiza
-  $('loteLista').addEventListener('change', () => { if (G.activo && G.fase === 'inicio') setTimeout(pintarGuia, 50); });
-  $('loteLista').addEventListener('click', () => { if (G.activo && G.fase === 'inicio') setTimeout(pintarGuia, 50); });
+  $('wiz').addEventListener('change', e => { if (e.target.name === 'wModo') document.querySelectorAll('.wiz-card').forEach(c => c.classList.toggle('on', c.contains(e.target))); });
 
 
   // ───────── modo claro / oscuro ─────────
