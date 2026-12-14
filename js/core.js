@@ -312,7 +312,8 @@
       return f.join(sep);
     }).join('\n');
   }
-  const normSeccion = s => upperEs(deaccent(s)).replace(/\s+/g, '').replace(/[*×]/g, 'X');
+  // «(Des.)» / «(Man.)» de AppSheet no cuentan para reconocer la sección
+  const normSeccion = s => upperEs(deaccent(s)).replace(/\(\s*(DES|MAN)\.?\s*\)/g, '').replace(/\s+/g, '').replace(/[*×]/g, 'X');
 
   // ───────────────────────── numeración de apoyos ─────────────────────────
   // Huecos y repetidos por cuadro/salida (los apoyos deberían ir 1, 2, 3… sin saltos)
