@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.30.1';
+  const APP_VERSION = '1.30.2';
   const C = window.Core;
 
   // separación entre líneas compartidas (se guarda en este navegador)
@@ -303,7 +303,7 @@
     if (estado.miniaturas) estado.miniaturas.forEach(u => { if (u) URL.revokeObjectURL(u); });
     estado.miniaturas = new Map(); estado.fotoElegida = {}; estado.avisoRegenerar = false; estado.fotosMarcadas = false; estado.tablaAvisada = null;
     (estado.fotos || []).concat(estado.descartadas || []).forEach(f => { if (f.mini) f.mini.then(u => URL.revokeObjectURL(u)).catch(() => {}); });
-    estado.capAuto = null; if ($('capAuto')) $('capAuto').innerHTML = ''; estado.compSeq = []; estado.compFirma = '';
+    estado.capAuto = null; estado.textosMsg = ''; if ($('capAuto')) $('capAuto').innerHTML = ''; estado.compSeq = []; estado.compFirma = '';
     estado.captura = null; estado.anexo3 = null; estado.p3Defs = []; estado.gruposRep = null; estado.revDeshacer = null; estado.carpetaHecha = false; estado.ctFotos = '';
     estado.fotos = []; estado.descartadas = []; estado.mapaVK = {}; estado.mapaFotos = {}; estado.revAplicada = null; estado.revPendiente = null; estado.obsAnadidas = []; estado.obsSinTramo = []; estado.obsQuitadas = []; estado.kmzGenerado = null; estado.kmzModificado = null; estado.kmzLeido = null; estado.modelo = null; estado.informe = null;
     clearTimeout(estado.tGrav);
@@ -2145,7 +2145,7 @@
       + (conProp.length ? `<div class="info" style="margin-bottom:6px">${conProp.length} texto${conProp.length === 1 ? '' : 's'} con posibles faltas. Desmarca lo que no quieras cambiar o corrige la propuesta. Al escribir, el navegador subraya en rojo las palabras que no conoce.</div>
         <div class="scroll"><table class="txt-t">${cab}${conProp.map(g => fila(g, gs.indexOf(g), true)).join('')}</table></div>` : '<div class="ok-box">No he encontrado faltas en los textos que conozco.</div>')
       + (resto.length ? `<details><summary>Resto de textos (${resto.length}): corrígelos a mano si ves algo</summary><div class="scroll"><table class="txt-t">${cab}${resto.map(g => fila(g, gs.indexOf(g), false)).join('')}</table></div></details>` : '')
-      + `<div class="acciones"><button class="peq" id="btnTextos">Aplicar correcciones de textos</button></div><div id="resTextos"></div>`;
+      + `<div class="acciones"><button class="peq" id="btnTextos">Aplicar correcciones de textos</button></div><div id="resTextos">${estado.textosMsg || ''}</div>`;
     return conProp.length;
   }
   function aplicarTextos() {
@@ -2169,7 +2169,9 @@
     const n = cambios.reduce((a, x) => a + x.g.refs.length, 0);
     pintarTextos();
     if (W.activo) nota(`ortografía: ${cambios.length} texto${cambios.length === 1 ? '' : 's'} corregido${cambios.length === 1 ? '' : 's'}`);
-    $('resTextos').innerHTML = `<div class="ok-box">${cambios.length} texto${cambios.length === 1 ? '' : 's'} corregido${cambios.length === 1 ? '' : 's'} en ${n} celda${n === 1 ? '' : 's'}.</div>`;
+    estado.textosMsg = `<div class="ok-box">${cambios.length} texto${cambios.length === 1 ? '' : 's'} corregido${cambios.length === 1 ? '' : 's'} en ${n} celda${n === 1 ? '' : 's'}.</div>`;
+    if (estado.kmzGenerado) estado.textosMsg += '<div class="info">Si ya habías generado el KMZ, vuelve a generarlo para que lleve los textos corregidos.</div>';
+    $('resTextos').innerHTML = estado.textosMsg;
     return n;
   }
   $('textos').addEventListener('click', e => { if (e.target.id === 'btnTextos') aplicarTextos(); });

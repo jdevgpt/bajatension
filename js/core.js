@@ -296,10 +296,12 @@
   function editarTabla(mainText, model, cambios) {
     const sep = /\t/.test(mainText) ? '\t' : ';';
     const porIdx = new Map(model.filas.map(r => [r.idxRaw, r]));
-    const porFila = new Map(cambios.map(c => [c.r, c]));
+    // por número de línea (idxRaw), para que valga aunque las filas vengan de un modelo anterior
+    const porFila = new Map();
+    cambios.forEach(c => { const k = c.r && c.r.idxRaw; if (k == null) return; porFila.set(k, Object.assign(porFila.get(k) || {}, c)); });
     const lineas = String(mainText).replace(/\r\n?/g, '\n').split('\n').filter(l => l.trim() !== '');
     return lineas.map((l, i) => {
-      const r = porIdx.get(i), c = r && porFila.get(r);
+      const r = porIdx.get(i), c = r && porFila.get(i);
       if (!c) return l;
       const f = l.split(sep);
       while (f.length <= r.off + 8) f.push('');
