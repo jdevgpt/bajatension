@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.30.6';
+  const APP_VERSION = '1.30.7';
   const C = window.Core;
 
   // separación entre líneas compartidas (se guarda en este navegador)
