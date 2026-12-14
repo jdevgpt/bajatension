@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.30.2';
+  const APP_VERSION = '1.30.3';
   const C = window.Core;
 
   // separación entre líneas compartidas (se guarda en este navegador)
@@ -2139,20 +2139,22 @@
     const conProp = gs.filter(falta), resto = gs.filter(g => !falta(g));
     $('nTextos').innerHTML = conProp.length ? `<span class="cuenta">${conProp.length}</span>` : '';
     const fila = (g, i, prop) => `<tr data-t="${i}"><td>${prop ? `<input type="checkbox" class="tx-ok" checked>` : ''}</td><td class="donde">${esc(g.donde.slice(0, 3).join(' · '))}${g.donde.length > 3 ? ` y ${g.donde.length - 3} más` : ''}</td>
-      <td>${prop ? marcarDif(g.texto, g.rev) : esc(g.texto)}</td><td style="min-width:260px"><input class="campo tx-in" spellcheck="true" lang="es" value="${esc(prop ? g.rev.corregido : g.texto)}" data-orig="${esc(g.texto)}"></td></tr>`;
-    const cab = '<tr><th></th><th>Dónde</th><th>Texto actual</th><th>Cómo queda (puedes editarlo)</th></tr>';
+      <td>${prop ? marcarDif(g.texto, g.rev) : esc(g.texto)}</td><td style="min-width:260px"><input class="campo tx-in" spellcheck="true" lang="es" value="${esc(prop ? g.rev.corregido : g.texto)}" data-orig="${esc(g.texto)}"></td><td class="tx-acc"><button class="peq tx-g" title="Guardar este texto en la tabla">Guardar</button><button class="sec peq tx-b" title="Borrar este texto de la tabla (si no debe ir ahí)">Borrar</button></td></tr>`;
+    const cab = '<tr><th></th><th>Dónde</th><th>Texto actual</th><th>Cómo queda (puedes editarlo)</th><th></th></tr>';
     z.innerHTML = `<div class="fila" style="margin:8px 0"><label class="chk" style="margin:0"><input type="checkbox" id="txTildes"${lsGet(LS_TILDES) !== 'no' ? ' checked' : ''}> Corregir también las tildes (LINEA → LÍNEA)</label></div>`
       + (conProp.length ? `<div class="info" style="margin-bottom:6px">${conProp.length} texto${conProp.length === 1 ? '' : 's'} con posibles faltas. Desmarca lo que no quieras cambiar o corrige la propuesta. Al escribir, el navegador subraya en rojo las palabras que no conoce.</div>
         <div class="scroll"><table class="txt-t">${cab}${conProp.map(g => fila(g, gs.indexOf(g), true)).join('')}</table></div>` : '<div class="ok-box">No he encontrado faltas en los textos que conozco.</div>')
-      + (resto.length ? `<details><summary>Resto de textos (${resto.length}): corrígelos a mano si ves algo</summary><div class="scroll"><table class="txt-t">${cab}${resto.map(g => fila(g, gs.indexOf(g), false)).join('')}</table></div></details>` : '')
-      + `<div class="acciones"><button class="peq" id="btnTextos">Aplicar correcciones de textos</button></div><div id="resTextos">${estado.textosMsg || ''}</div>`;
+      + (resto.length ? `<details${estado.textosRestoAbierto ? ' open' : ''} id="txResto"><summary>Todos los demás textos (${resto.length}): edítalos o bórralos si sobra algo</summary><div class="scroll"><table class="txt-t">${cab}${resto.map(g => fila(g, gs.indexOf(g), false)).join('')}</table></div></details>` : '')
+      + `<div class="acciones"><button class="peq" id="btnTextos">Aplicar correcciones de textos</button><span class="info">o usa «Guardar» / «Borrar» en cada fila</span></div><div id="resTextos">${estado.textosMsg || ''}</div>`;
     return conProp.length;
   }
-  function aplicarTextos() {
+  function aplicarTextos(soloTr, borrar) {
     const gs = estado.textos || []; const cambios = [];
-    $('textos').querySelectorAll('tr[data-t]').forEach(tr => {
+    if ($('txResto')) estado.textosRestoAbierto = $('txResto').open;
+    (soloTr ? [soloTr] : [...$('textos').querySelectorAll('tr[data-t]')]).forEach(tr => {
       const g = gs[+tr.dataset.t], inp = tr.querySelector('.tx-in'), ok = tr.querySelector('.tx-ok');
-      const nuevo = inp.value.replace(/\s{2,}/g, ' ').trim();
+      const nuevo = borrar ? '' : inp.value.replace(/\s{2,}/g, ' ').trim();
+      if (soloTr) { if (nuevo !== g.texto) cambios.push({ g, nuevo }); return; }
       if (ok && !ok.checked) { if (nuevo !== g.rev.corregido && nuevo !== g.texto) cambios.push({ g, nuevo }); return; }
       if (nuevo && nuevo !== g.texto) cambios.push({ g, nuevo });
     });
@@ -2174,7 +2176,13 @@
     $('resTextos').innerHTML = estado.textosMsg;
     return n;
   }
-  $('textos').addEventListener('click', e => { if (e.target.id === 'btnTextos') aplicarTextos(); });
+  $('textos').addEventListener('click', e => {
+    if (e.target.id === 'btnTextos') { aplicarTextos(); return; }
+    const tr = e.target.closest('tr[data-t]'); if (!tr) return;
+    if (e.target.classList.contains('tx-g')) aplicarTextos(tr);
+    if (e.target.classList.contains('tx-b') && confirm('¿Borrar este texto de la tabla? Se quita de todas las celdas donde aparece:\n\n' + (estado.textos[+tr.dataset.t] || {}).texto)) aplicarTextos(tr, true);
+  });
+  $('textos').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('tx-in')) { e.preventDefault(); aplicarTextos(e.target.closest('tr[data-t]')); } });
   $('textos').addEventListener('change', e => { if (e.target.id === 'txTildes') { lsSet(LS_TILDES, e.target.checked ? 'si' : 'no'); pintarTextos(); } });
   $('detTextos').addEventListener('toggle', () => { if ($('detTextos').open) pintarTextos(); });
 
