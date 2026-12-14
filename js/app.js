@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.30.4';
+  const APP_VERSION = '1.30.5';
   const C = window.Core;
 
   // separación entre líneas compartidas (se guarda en este navegador)
@@ -18,7 +18,7 @@
   const estado = { fotos: [], kmzGenerado: null, kmzModificado: null, modelo: null };
 
   // ───────── persistencia de las tablas (solo texto) ─────────
-  const LS = { main: 'bajatension.main', def: 'bajatension.def', suf: 'bajatension.suf1', comp: 'bajatension.comp', orig: 'bajatension.orig', mapa: 'bajatension.mapa', vk: 'bajatension.mapaVK', vkf: 'bajatension.mapaFotos', rev: 'bajatension.revAppsheet', ok: 'bajatension.okAvisos' };
+  const LS = { main: 'bajatension.main', def: 'bajatension.def', suf: 'bajatension.suf1', comp: 'bajatension.comp', orig: 'bajatension.orig', mapa: 'bajatension.mapa', vk: 'bajatension.mapaVK', vkf: 'bajatension.mapaFotos', rev: 'bajatension.revAppsheet', ok: 'bajatension.okAvisos', txOk: 'bajatension.textosOk' };
   function lsJson(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
   const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } };
@@ -308,13 +308,13 @@
     estado.fotos = []; estado.descartadas = []; estado.mapaVK = {}; estado.mapaFotos = {}; estado.revAplicada = null; estado.revPendiente = null; estado.obsAnadidas = []; estado.obsSinTramo = []; estado.obsQuitadas = []; estado.kmzGenerado = null; estado.kmzModificado = null; estado.kmzLeido = null; estado.modelo = null; estado.informe = null;
     clearTimeout(estado.tGrav);
     // memoria del navegador (el orden de gravedad es un ajuste y se conserva)
-    [LS.main, LS.def, LS.suf, LS.comp, LS.orig, LS.mapa, LS.vk, LS.vkf, LS.rev, LS.ok, 'bajatension.compAuto', 'jdev_kmz_informe'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+    [LS.main, LS.def, LS.suf, LS.comp, LS.orig, LS.mapa, LS.vk, LS.vkf, LS.rev, LS.ok, LS.txOk, 'bajatension.compAuto', 'jdev_kmz_informe'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
     pintarFotos(); actualizarBtnExcel(); pintarNumeracion(); $('detSecc').open = false; $('secciones').innerHTML = '';
   }
 
 
   // ───────── VARIOS CENTROS: Excel de AppSheet con varios CT + ZIP de fotos con todos ─────────
-  const LS_LOTE = 'bajatension.lote', CLAVES_CENTRO = [LS.main, LS.def, LS.comp, LS.suf, LS.orig, LS.mapa, LS.vk, LS.vkf, LS.rev, 'bajatension.compAuto', LS.ok];
+  const LS_LOTE = 'bajatension.lote', CLAVES_CENTRO = [LS.main, LS.def, LS.comp, LS.suf, LS.orig, LS.mapa, LS.vk, LS.vkf, LS.rev, 'bajatension.compAuto', LS.ok, LS.txOk];
   estado.lote = lsJson(LS_LOTE, null); estado.loteFotos = [];
   function guardarLote() { try { if (estado.lote) localStorage.setItem(LS_LOTE, JSON.stringify(estado.lote)); else localStorage.removeItem(LS_LOTE); } catch (e) { alert('No caben más datos en el navegador: ' + e.message); } }
   const claveGuardado = ct => 'bajatension.lote.c.' + ct;
@@ -2120,7 +2120,9 @@
       add(d, `Defecto ${c[k].trim().toUpperCase()} (fila ${i + 1})`, { tabla: 'def', linea: i, col: j });
     });
     const tildes = lsGet(LS_TILDES) !== 'no';
-    return [...grupos.values()].map(g => Object.assign(g, { rev: Ortografia.revisar(g.texto, { tildes }) }));
+    // los que marcaste «No cambiar» se quedan como están
+    const noCambiar = new Set(lsJson(LS.txOk, []));
+    return [...grupos.values()].map(g => Object.assign(g, { rev: noCambiar.has(g.texto) ? { original: g.texto, corregido: g.texto, cambios: [] } : Ortografia.revisar(g.texto, { tildes }) }));
   }
   function marcarDif(orig, rev) {
     // resalta en el original las palabras que cambian
@@ -2139,13 +2141,14 @@
     const conProp = gs.filter(falta), resto = gs.filter(g => !falta(g));
     $('nTextos').innerHTML = conProp.length ? `<span class="cuenta">${conProp.length}</span>` : '';
     const fila = (g, i, prop) => `<tr data-t="${i}"><td>${prop ? `<input type="checkbox" class="tx-ok" checked>` : ''}</td><td class="donde">${esc(g.donde.slice(0, 3).join(' · '))}${g.donde.length > 3 ? ` y ${g.donde.length - 3} más` : ''}</td>
-      <td>${prop ? marcarDif(g.texto, g.rev) : esc(g.texto)}</td><td style="min-width:260px"><input class="campo tx-in" spellcheck="true" lang="es" value="${esc(prop ? g.rev.corregido : g.texto)}" data-orig="${esc(g.texto)}"></td><td class="tx-acc"><button class="peq tx-g" title="Guardar este texto en la tabla">Guardar</button><button class="sec peq tx-b" title="Borrar este texto de la tabla (si no debe ir ahí)">Borrar</button></td></tr>`;
-    const cab = '<tr><th></th><th>Dónde</th><th>Texto actual</th><th>Cómo queda (puedes editarlo)</th><th></th></tr>';
+      <td>${prop ? marcarDif(g.texto, g.rev) : esc(g.texto)}</td><td style="min-width:260px"><textarea class="campo tx-in" rows="2" spellcheck="true" lang="es" data-orig="${esc(g.texto)}">${esc(prop ? g.rev.corregido : g.texto)}</textarea></td><td class="tx-acc"><button class="peq tx-g" title="Guardar en la tabla el texto de la casilla">Guardar</button>${prop ? '<button class="sec peq tx-n" title="Dejar el texto original como está y no volver a proponerlo">No cambiar</button>' : ''}<button class="sec peq tx-b" title="Borrar este texto de la tabla (si no debe ir ahí)">Borrar</button></td></tr>`;
+    const cab = '<tr><th></th><th>Dónde</th><th>Texto original</th><th>Texto corregido (puedes editarlo)</th><th></th></tr>';
+    const cabProp = '<tr><th><input type="checkbox" id="txTodos" checked title="Marcar o desmarcar todos"></th><th>Dónde</th><th>Texto original</th><th>Texto corregido (puedes editarlo)</th><th></th></tr>';
     z.innerHTML = `<div class="fila" style="margin:8px 0"><label class="chk" style="margin:0"><input type="checkbox" id="txTildes"${lsGet(LS_TILDES) !== 'no' ? ' checked' : ''}> Corregir también las tildes (LINEA → LÍNEA)</label></div>`
       + (conProp.length ? `<div class="info" style="margin-bottom:6px">${conProp.length} texto${conProp.length === 1 ? '' : 's'} con posibles faltas. Desmarca lo que no quieras cambiar o corrige la propuesta. Al escribir, el navegador subraya en rojo las palabras que no conoce.</div>
-        <div class="scroll"><table class="txt-t">${cab}${conProp.map(g => fila(g, gs.indexOf(g), true)).join('')}</table></div>` : '<div class="ok-box">No he encontrado faltas en los textos que conozco.</div>')
+        <div class="scroll"><table class="txt-t">${cabProp}${conProp.map(g => fila(g, gs.indexOf(g), true)).join('')}</table></div>` : '<div class="ok-box">No he encontrado faltas en los textos que conozco.</div>')
       + (resto.length ? `<details${estado.textosRestoAbierto ? ' open' : ''} id="txResto"><summary>Todos los demás textos (${resto.length}): edítalos o bórralos si sobra algo</summary><div class="scroll"><table class="txt-t">${cab}${resto.map(g => fila(g, gs.indexOf(g), false)).join('')}</table></div></details>` : '')
-      + `<div class="acciones"><button class="peq" id="btnTextos">Aplicar correcciones de textos</button><span class="info">o usa «Guardar» / «Borrar» en cada fila</span></div><div id="resTextos">${estado.textosMsg || ''}</div>`;
+      + `<div class="acciones">${conProp.length ? '<button class="peq" id="btnTextos">Aplicar las marcadas</button><span class="info">guarda el texto corregido de todas las filas marcadas (como pulsar «Guardar» en cada una)</span>' : ''}</div><div id="resTextos">${estado.textosMsg || ''}</div>`;
     return conProp.length;
   }
   function aplicarTextos(soloTr, borrar) {
@@ -2155,10 +2158,10 @@
       const g = gs[+tr.dataset.t], inp = tr.querySelector('.tx-in'), ok = tr.querySelector('.tx-ok');
       const nuevo = borrar ? '' : inp.value.replace(/\s{2,}/g, ' ').trim();
       if (soloTr) { if (nuevo !== g.texto) cambios.push({ g, nuevo }); return; }
-      if (ok && !ok.checked) { if (nuevo !== g.rev.corregido && nuevo !== g.texto) cambios.push({ g, nuevo }); return; }
+      if (!ok || !ok.checked) return; // «Aplicar las marcadas»: solo las filas marcadas
       if (nuevo && nuevo !== g.texto) cambios.push({ g, nuevo });
     });
-    if (!cambios.length) { $('resTextos').innerHTML = '<div class="info">No hay nada que cambiar.</div>'; return 0; }
+    if (!cambios.length) { estado.textosMsg = '<div class="info">No hay nada que cambiar.</div>'; $('resTextos').innerHTML = estado.textosMsg; return 0; }
     let m = modeloDesdeTablas();
     const pos = []; const defL = String($('txtDef').value || '').split('\n');
     cambios.forEach(({ g, nuevo }) => g.refs.forEach(ref => {
@@ -2180,10 +2183,17 @@
     if (e.target.id === 'btnTextos') { aplicarTextos(); return; }
     const tr = e.target.closest('tr[data-t]'); if (!tr) return;
     if (e.target.classList.contains('tx-g')) aplicarTextos(tr);
+    if (e.target.classList.contains('tx-n')) {
+      const t = (estado.textos[+tr.dataset.t] || {}).texto; if (t == null) return;
+      const l = lsJson(LS.txOk, []); if (!l.includes(t)) l.push(t); lsSet(LS.txOk, JSON.stringify(l));
+      estado.textosMsg = '<div class="info">Texto dejado como estaba.</div>'; pintarTextos(); return;
+    }
     if (e.target.classList.contains('tx-b') && confirm('¿Borrar este texto de la tabla? Se quita de todas las celdas donde aparece:\n\n' + (estado.textos[+tr.dataset.t] || {}).texto)) aplicarTextos(tr, true);
   });
   $('textos').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('tx-in')) { e.preventDefault(); aplicarTextos(e.target.closest('tr[data-t]')); } });
-  $('textos').addEventListener('change', e => { if (e.target.id === 'txTildes') { lsSet(LS_TILDES, e.target.checked ? 'si' : 'no'); pintarTextos(); } });
+  $('textos').addEventListener('change', e => {
+    if (e.target.id === 'txTodos') { $('textos').querySelectorAll('.tx-ok').forEach(c => { c.checked = e.target.checked; }); return; }
+    if (e.target.id === 'txTildes') { lsSet(LS_TILDES, e.target.checked ? 'si' : 'no'); pintarTextos(); } });
   $('detTextos').addEventListener('toggle', () => { if ($('detTextos').open) pintarTextos(); });
 
   // ───────── MODO GUIADO: pantallas paso a paso (Atrás / Siguiente) ─────────
@@ -2252,7 +2262,7 @@
       } },
     { id: 'textos', t: 'Ortografía', entrar() {
         $('detTextos').open = true; const n = pintarTextos();
-        $('wizIntro').innerHTML = n ? `<p class="sub">He encontrado <b>${n} texto${n === 1 ? '' : 's'}</b> con posibles faltas o abreviaturas en observaciones y defectos. Desmarca lo que no quieras, corrige la propuesta si hace falta y pulsa <b>Aplicar correcciones de textos</b>.</p>` : '<div class="ok-box">No he encontrado faltas en los textos.</div>';
+        $('wizIntro').innerHTML = n ? `<p class="sub">He encontrado <b>${n} texto${n === 1 ? '' : 's'}</b> con posibles faltas o abreviaturas en observaciones y defectos. Desmarca lo que no quieras, corrige la propuesta si hace falta y pulsa <b>Guardar</b> en cada una, <b>No cambiar</b> si está bien como está, o <b>Aplicar las marcadas</b>.</p>` : '<div class="ok-box">No he encontrado faltas en los textos.</div>';
         mover(['detTextos']);
       }, async salir() {
         const n = (estado.textos || []).filter(g => g.rev.cambios.some(c => c.tipo !== 'formato')).length;

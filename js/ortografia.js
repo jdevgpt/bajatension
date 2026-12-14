@@ -28,6 +28,7 @@
     FOTO FOTOS IMAGEN IMÁGENES REVISAR REVISADO REVISIÓN COMPROBAR SUSTITUIR CAMBIAR REPARAR RETIRAR COLOCAR INSTALAR INSTALADO INSTALADA INSTALACIÓN DISTRIBUCIÓN COMUNICACIÓN COMPARTIDO COMPARTIDA COMPARTE COMPARTEN
     MANGUERA MANGUERAS VANO VANOS COMPAÑÍA PRÓXIMO PRÓXIMA LEJOS TAMBIÉN DEFECTO DEFECTOS OBSERVACIONES OBSERVACIÓN SIGUE CONTINÚA LLEGA SALE PASA PASAN VUELVE DERIVA ACABA TERMINA EMPIEZA CIERRA ANILLO
     PINTADA ETIQUETA ETIQUETADO NUMERACIÓN SEÑAL SEÑALIZACIÓN PLACA PLACAS NIDO NIDOS CIGÜEÑA CIGÜEÑAS AVES ANIMALES
+    MUERTO MUERTA MUERTOS MUERTAS PUNTA PUNTAS PUERTA PUERTAS SECO SECA SECOS SECAS VERDE VIEJO VIEJA ANTIGUO ANTIGUA GRANDE PEQUEÑO PEQUEÑA BAJA ALTA ALTO LARGO LARGA CORTO CORTA
     VEHÍCULOS VEHÍCULO GRÚA ANDAMIO OBRA OBRAS ESCALERA ESCALERAS TUBERÍA CANALETA BANDEJA BAJANTE BAJANTES TUBO
   `.trim().split(/\s+/);
   const correctas = new Set(VOCAB);
@@ -55,16 +56,36 @@
   };
   const VOCAB_BASE = new Map(); correctas.forEach(w => { const b = base(w); if (!VOCAB_BASE.has(b)) VOCAB_BASE.set(b, w); });
   // Damerau-Levenshtein ≤ 1
-  function dist1(a, b) {
-    if (a === b) return 0; const la = a.length, lb = b.length; if (Math.abs(la - lb) > 1) return 2;
+  // Solo errores típicos al escribir: letras que suenan igual (B/V, C/Z/S, G/J, Y/LL, Y/I, K/C/QU, X/S), una H que sobra
+  // o falta, una letra doble (R/RR, L/LL, C/CC) o dos letras cambiadas de sitio. Una letra cualquiera cambiada
+  // por otra (MUERTAS/PUERTAS) es otra palabra y no se toca.
+  const SUENAN = new Set(['BV', 'VB', 'CZ', 'ZC', 'CS', 'SC', 'SZ', 'ZS', 'GJ', 'JG', 'YI', 'IY', 'KC', 'CK', 'XS', 'SX', 'MN', 'NM']);
+  function errorTipico(a, b) { // a = escrita, b = correcta (sin tildes)
+    if (a === b) return false;
+    const la = a.length, lb = b.length;
     let i = 0; while (i < la && i < lb && a[i] === b[i]) i++;
-    if (la === lb) { if (a.slice(i + 1) === b.slice(i + 1)) return 1; if (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2)) return 1; return 2; }
-    return la > lb ? (a.slice(i + 1) === b.slice(i) ? 1 : 2) : (a.slice(i) === b.slice(i + 1) ? 1 : 2);
+    if (la === lb) {
+      if (a.slice(i + 1) === b.slice(i + 1)) return SUENAN.has(a[i] + b[i]);
+      return a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2); // transposición
+    }
+    if (Math.abs(la - lb) !== 1) {
+      // LL ↔ Y, QU ↔ K/C
+      const r = (x, y) => a.replace(x, y) === b || b.replace(x, y) === a;
+      return r('LL', 'Y') || r('Y', 'LL') || r('QU', 'K') || r('QU', 'C');
+    }
+    const [larga, corta] = la > lb ? [a, b] : [b, a];
+    let j = 0; while (j < corta.length && larga[j] === corta[j]) j++;
+    if (larga.slice(j + 1) !== corta.slice(j)) {
+      const r = (x, y) => a.replace(x, y) === b || b.replace(x, y) === a;
+      return r('LL', 'Y') || r('QU', 'K') || r('QU', 'C');
+    }
+    const extra = larga[j];
+    return extra === 'H' || extra === larga[j - 1] || extra === larga[j + 1]; // H de más o de menos, o letra doble
   }
   function parecida(b) {
-    if (b.length < 6) return null;
+    if (b.length < 5) return null;
     let mejor = null;
-    for (const [vb, w] of VOCAB_BASE) { if (vb.length < 4 || Math.abs(vb.length - b.length) > 1) continue; if (dist1(b, vb) === 1 && (vb.length === b.length || b.length >= 7)) { if (mejor && mejor !== w) return null; mejor = w; } }
+    for (const [vb, w] of VOCAB_BASE) { if (vb.length < 4 || Math.abs(vb.length - b.length) > 1) continue; if (errorTipico(b, vb)) { if (mejor && mejor !== w) return null; mejor = w; } }
     return mejor;
   }
   // respeta mayúsculas / minúsculas del original
