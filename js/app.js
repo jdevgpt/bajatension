@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.30.0';
+  const APP_VERSION = '1.30.1';
   const C = window.Core;
 
   // separación entre líneas compartidas (se guarda en este navegador)
@@ -18,7 +18,7 @@
   const estado = { fotos: [], kmzGenerado: null, kmzModificado: null, modelo: null };
 
   // ───────── persistencia de las tablas (solo texto) ─────────
-  const LS = { main: 'bajatension.main', def: 'bajatension.def', suf: 'bajatension.suf1', comp: 'bajatension.comp', orig: 'bajatension.orig', mapa: 'bajatension.mapa', vk: 'bajatension.mapaVK', vkf: 'bajatension.mapaFotos', rev: 'bajatension.revAppsheet' };
+  const LS = { main: 'bajatension.main', def: 'bajatension.def', suf: 'bajatension.suf1', comp: 'bajatension.comp', orig: 'bajatension.orig', mapa: 'bajatension.mapa', vk: 'bajatension.mapaVK', vkf: 'bajatension.mapaFotos', rev: 'bajatension.revAppsheet', ok: 'bajatension.okAvisos' };
   function lsJson(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
   const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } };
@@ -308,13 +308,13 @@
     estado.fotos = []; estado.descartadas = []; estado.mapaVK = {}; estado.mapaFotos = {}; estado.revAplicada = null; estado.revPendiente = null; estado.obsAnadidas = []; estado.obsSinTramo = []; estado.obsQuitadas = []; estado.kmzGenerado = null; estado.kmzModificado = null; estado.kmzLeido = null; estado.modelo = null; estado.informe = null;
     clearTimeout(estado.tGrav);
     // memoria del navegador (el orden de gravedad es un ajuste y se conserva)
-    [LS.main, LS.def, LS.suf, LS.comp, LS.orig, LS.mapa, LS.vk, LS.vkf, LS.rev, 'bajatension.compAuto', 'jdev_kmz_informe'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+    [LS.main, LS.def, LS.suf, LS.comp, LS.orig, LS.mapa, LS.vk, LS.vkf, LS.rev, LS.ok, 'bajatension.compAuto', 'jdev_kmz_informe'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
     pintarFotos(); actualizarBtnExcel(); pintarNumeracion(); $('detSecc').open = false; $('secciones').innerHTML = '';
   }
 
 
   // ───────── VARIOS CENTROS: Excel de AppSheet con varios CT + ZIP de fotos con todos ─────────
-  const LS_LOTE = 'bajatension.lote', CLAVES_CENTRO = [LS.main, LS.def, LS.comp, LS.suf, LS.orig, LS.mapa, LS.vk, LS.vkf, LS.rev, 'bajatension.compAuto'];
+  const LS_LOTE = 'bajatension.lote', CLAVES_CENTRO = [LS.main, LS.def, LS.comp, LS.suf, LS.orig, LS.mapa, LS.vk, LS.vkf, LS.rev, 'bajatension.compAuto', LS.ok];
   estado.lote = lsJson(LS_LOTE, null); estado.loteFotos = [];
   function guardarLote() { try { if (estado.lote) localStorage.setItem(LS_LOTE, JSON.stringify(estado.lote)); else localStorage.removeItem(LS_LOTE); } catch (e) { alert('No caben más datos en el navegador: ' + e.message); } }
   const claveGuardado = ct => 'bajatension.lote.c.' + ct;
@@ -1264,18 +1264,23 @@
       G2('Defectos sin foto', m.defectos.filter(d => !d.fotos.length).map(d => it(`${d.codigo}${d.inst ? '_' + d.inst : ''} en ${nom(d.node)}`, subir('def', d.node.code, d.codigo, d.inst))));
       G2('Apoyos con CGP/CPM sin foto de la CGP/CPM', m.nodes.filter(n => n.cgp && !(n.fotosCGP || []).length).map(n => it(nom(n), subir('cgp', n.code))));
     }
+    // avisos que marcaste como correctos: no se vuelven a mostrar en este centro
+    const okSet = new Set(lsJson(LS.ok, [])); let nOk = 0; estado.compKeys = [];
+    grupos.forEach(g => { g[1] = g[1].filter(x => { x.key = g[0] + '|' + x.txt; if (okSet.has(x.key)) { nOk++; return false; } x.ki = estado.compKeys.push(x.key) - 1; return true; }); });
     const mal = grupos.filter(g => g[1].length);
     estado.compMal = mal.reduce((a, g) => a + g[1].length, 0);
     setTimeout(contarTextos, 0);
     const quit = (estado.obsQuitadas || []).length ? `<div class="info" style="margin-bottom:6px">Quitadas porque la observación habla de alumbrado, telecomunicaciones u otros cables: ${estado.obsQuitadas.map(esc).join(' · ')}.</div>` : '';
     const anad = (estado.obsAnadidas || []).length ? `<div class="caja-info" style="margin:0 0 10px">Salidas compartidas leídas de las observaciones y añadidas: ${estado.obsAnadidas.map(esc).join(' · ')}. Ponles su sección en «Secciones de los apoyos».</div>` : '';
     const fotosTxt = ph ? ` (${ph.asociadas} de ${ph.total} fotos asociadas)` : '';
-    const lista = items => `<ul class="av fixes">${items.map(x => `<li>${esc(x.txt)}${x.fix ? `<div class="fixw">${x.fix}</div>` : ''}</li>`).join('')}</ul>`;
+    const okBtn = x => `<button class="sec peq fx-okb" data-fix="ok" data-ki="${x.ki}" title="No es un error: no volver a avisar de esto en este centro">Está correcto</button>`;
+    const lista = items => `<ul class="av fixes">${items.map(x => `<li>${esc(x.txt)}<div class="fixw">${x.fix || ''}${okBtn(x)}</div></li>`).join('')}</ul>`;
+    const ocultos = nOk ? `<div class="info" style="margin:6px 0">${nOk} aviso${nOk === 1 ? '' : 's'} marcado${nOk === 1 ? '' : 's'} como correcto${nOk === 1 ? '' : 's'}. <button class="sec peq" data-fix="okreset">Volver a mostrarlos</button></div>` : '';
     // conserva qué grupos estaban abiertos o cerrados
     const abiertos = {}; zona.querySelectorAll('details[data-g]').forEach(d => { abiertos[d.dataset.g] = d.open; });
     zona.innerHTML = quit + anad + (mal.length
       ? `<div class="alerta"><div class="al-tit">Comprobación antes de generar el KMZ${fotosTxt}: ${estado.compMal} cosa${estado.compMal === 1 ? '' : 's'} que revisar</div><div class="info" style="margin-bottom:6px">Puedes corregir cada una desde aquí mismo.</div>` + mal.map(([t, l]) => `<details data-g="${esc(t)}"${(t in abiertos ? abiertos[t] : l.length <= 10) ? ' open' : ''}><summary>${t} <span class="cuenta">${l.length}</span></summary>${lista(l)}</details>`).join('') + '</div>'
-      : `<div class="ok-box">Comprobación: numeración, INICIO, FIN y secciones de todas las salidas correctos${ph ? `; las ${ph.total} fotos encajan y todos los apoyos, defectos y CGP/CPM tienen foto` : ''}.</div>`);
+      : `<div class="ok-box">Comprobación: numeración, INICIO, FIN y secciones de todas las salidas correctos${ph ? `; las ${ph.total} fotos encajan y todos los apoyos, defectos y CGP/CPM tienen foto` : ''}.</div>`) + ocultos;
     if (!estado.fotos.length && (C.splitTable($('txtMain').value).length)) zona.insertAdjacentHTML('beforeend', '<div class="alerta"><div class="al-tit">No hay fotos cargadas</div>Sube el ZIP de fotos de posiciones (y el de defectos si hay). Si has recargado la página, hay que volver a subirlos: las fotos no se guardan en el navegador.</div>');
     return estado.compMal;
   }
@@ -1291,6 +1296,11 @@
   $('comprobacion').addEventListener('click', async e => {
     const b = e.target.closest('[data-fix]'); if (!b) return;
     const fx = b.dataset.fix, cont = b.closest('li') || b.parentElement;
+    if (fx === 'ok') {
+      const k = (estado.compKeys || [])[+b.dataset.ki]; if (k == null) return;
+      const l = lsJson(LS.ok, []); if (!l.includes(k)) l.push(k); lsSet(LS.ok, JSON.stringify(l)); comprobar(); return;
+    }
+    if (fx === 'okreset') { lsSet(LS.ok, '[]'); comprobar(); return; }
     if (fx === 'ifin') {
       const { m, r } = filaPorIdx(b.dataset.idx); if (!r) return;
       let ini = cont.querySelector('.fx-ini').value.trim(), fin = cont.querySelector('.fx-fin').value.trim();

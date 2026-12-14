@@ -45,6 +45,8 @@
     [/^Modo guiado/, 'brujula'],
     [/^Empezar/, 'jugar'],
     [/^Continuar/, 'ok'],
+    [/^Está correcto/, 'ok'],
+    [/^Volver a mostrarlos/, 'deshacer'],
     [/^Siguiente/, 'adelante'],
     [/^Terminar$/, 'ok'],
     [/^Atrás$/, 'atras'],
