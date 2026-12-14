@@ -1,7 +1,7 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.30.3';
+  const APP_VERSION = '1.30.4';
   const C = window.Core;
 
   // separación entre líneas compartidas (se guarda en este navegador)
@@ -2193,7 +2193,7 @@
   async function hasta(cond, ms) { const t0 = Date.now(); while (Date.now() - t0 < (ms || 60000)) { if (cond()) return true; await espera(200); } return false; }
   async function sinConfirmar(fn) { const c = window.confirm; window.confirm = () => true; try { return await fn(); } finally { window.confirm = c; } }
   const wizHtml = `<div class="wiz" id="wiz" hidden>
-    <div class="wiz-top"><div class="wiz-tit"><b id="wizTit">Modo guiado</b><span id="wizSub"></span></div><button class="sec peq" id="wizSalir">Salir</button></div>
+    <div class="wiz-top"><div class="wiz-tit"><b id="wizTit">Modo guiado</b><span id="wizSub"></span></div><button class="sec peq" id="wizNuevo" title="Borra todo y empieza otro centro o lote">Nuevo</button><button class="sec peq" id="wizSalir">Salir</button></div>
     <div class="wiz-prog" id="wizProg"></div>
     <div class="wiz-cuerpo" id="wizCuerpo"><div class="wiz-int" id="wizIntro"></div><div id="wizSlot"></div></div>
     <div class="wiz-pie"><button class="sec" id="wizAtras">Atrás</button><span class="info" id="wizEstado"></span><button id="wizSig">Siguiente</button></div></div>`;
@@ -2344,6 +2344,7 @@
   const P_FIN = { id: 'fin', t: 'Terminado', entrar() {
       const cts = W.modo === 'lote' ? W.cola : [ctW()];
       $('wizIntro').innerHTML = `<div class="ok-box">Has terminado ${cts.length === 1 ? 'el centro' : `los ${cts.length} centros`}.</div>
+        <div class="acciones" style="margin:10px 0"><button id="wizOtro">Empezar otro centro o lote</button></div>
         <div class="scroll"><table><tr><th>Centro</th><th>Carpeta</th><th>Notas</th></tr>${cts.map(ct => `<tr><td><b>${esc(ct)}</b></td><td>${W.hechos['ok' + ct] ? '<span class="t-ok">✔ Descargada</span>' : '<span class="t-aviso">Sin descargar</span>'}</td><td class="info">${(W.notas[ct] || []).map(esc).join(' · ')}</td></tr>`).join('')}</table></div>`;
       mover([]);
     }, async salir() { return true; } };
@@ -2396,13 +2397,27 @@
     irPaso(W.paso + 1);
   });
   $('wizAtras').addEventListener('click', () => { if (W.ocupado || W.paso === 0) return; irPaso(W.paso - 1); });
+  // empezar de cero: borra el proyecto y el lote y vuelve a la primera pantalla
+  async function nuevoWiz(preguntarAntes) {
+    if (preguntarAntes) {
+      const r = await preguntar('Empezar de nuevo', 'Se borra todo lo de ahora (tablas, fotos, KMZ, captura y el lote de varios centros) y vuelves a la primera pantalla. Lo que ya has descargado no se toca.', [{ v: 'si', t: 'Empezar de nuevo', principal: true }, { v: 'no', t: 'Cancelar', sec: true }]);
+      if (r !== 'si') return;
+    }
+    devolver(); reiniciarProyecto(); quitarLote();
+    Object.assign(W, { modo: null, cola: [], ci: 0, paso: 0, notas: {}, hechos: {}, mem: {}, abierto: null, hKmz: null, hA3: null, empezado: true });
+    irPaso(0);
+  }
   function cerrarWiz() { devolver(); W.activo = false; $('wiz').hidden = true; document.body.classList.remove('con-wiz'); $('btnGuia').classList.remove('on'); }
   $('wizSalir').addEventListener('click', () => { if (pantalla(W.paso).p === P_FIN || confirm('¿Salir del modo guiado? Lo que has hecho se queda en la página.')) cerrarWiz(); });
   $('btnGuia').addEventListener('click', () => {
     W.activo = true; $('wiz').hidden = false; document.body.classList.add('con-wiz'); $('btnGuia').classList.add('on');
+    // si el anterior ya estaba terminado, se empieza uno nuevo
+    if (W.empezado && pantalla(W.paso).p === P_FIN) { nuevoWiz(false); return; }
     if (!W.empezado) { W.empezado = true; W.paso = 0; }
     irPaso(W.paso);
   });
+  $('wizNuevo').addEventListener('click', () => { if (!W.ocupado) nuevoWiz(true); });
+  $('wiz').addEventListener('click', e => { if (e.target.id === 'wizOtro') nuevoWiz(false); });
   $('wiz').addEventListener('change', e => { if (e.target.name === 'wModo') document.querySelectorAll('.wiz-card').forEach(c => c.classList.toggle('on', c.contains(e.target))); });
 
 

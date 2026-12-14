@@ -41,6 +41,7 @@
     [/^Cargar/, 'subir'],
     [/…$/, 'girando'],
     [/^Nuevo proyecto/, 'nuevo'],
+    [/^Nuevo$/, 'nuevo'],
     [/^Demo$|^Cargar la demo/, 'jugar'],
     [/^Modo guiado/, 'brujula'],
     [/^Empezar/, 'jugar'],
